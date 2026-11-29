@@ -10,13 +10,17 @@ create table if not exists public.household_members (
 -- 2) One flexible table for everything: settings, meals, batches, weights, health, custom recipes
 create table if not exists public.records (
   id uuid primary key default gen_random_uuid(),
-  kind text not null check (kind in ('settings', 'meal', 'batch', 'weight', 'health', 'recipe')),
+  kind text not null check (kind in ('settings', 'meal', 'batch', 'weight', 'health', 'recipe', 'plan')),
   day date,
   data jsonb not null default '{}'::jsonb,
   created_by text default (auth.jwt() ->> 'email'),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+-- (upgrade for databases created before the meal plan existed)
+alter table public.records drop constraint if exists records_kind_check;
+alter table public.records add constraint records_kind_check
+  check (kind in ('settings', 'meal', 'batch', 'weight', 'health', 'recipe', 'plan'));
 create index if not exists records_kind_day_idx on public.records (kind, day desc);
 
 -- 3) Row-level security: only household members, only when signed in

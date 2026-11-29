@@ -19,7 +19,10 @@
       <img src="icon.svg" alt="" width="28" height="28">
       <span>Chibii Meals</span>
     </div>
-    <div id="sync-status" class="sync"></div>
+    <div class="top-right">
+      <div id="sync-status" class="sync"></div>
+      <a href="#settings" class="gear" id="settings-link" aria-label="Settings" title="Settings">⚙️</a>
+    </div>
   </header>
 
   <div id="banner"></div>
@@ -27,11 +30,11 @@
 
   <nav class="tabbar" id="tabbar" aria-label="Sections">
     <button data-tab="today"><span class="ic">☀️</span><span>Today</span></button>
+    <button data-tab="plan"><span class="ic">🗓️</span><span>Plan</span></button>
     <button data-tab="feed"><span class="ic">🥣</span><span>Feed</span></button>
     <button data-tab="cook"><span class="ic">🍳</span><span>Cook</span></button>
     <button data-tab="health"><span class="ic">🩺</span><span>Health</span></button>
     <button data-tab="trends"><span class="ic">📈</span><span>Trends</span></button>
-    <button data-tab="settings"><span class="ic">⚙️</span><span>Settings</span></button>
   </nav>
 
   <div id="toast" role="status" aria-live="polite"></div>

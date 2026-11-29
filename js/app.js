@@ -34,8 +34,8 @@ const S = {
   settings: { ...DEFAULT_SETTINGS },
   user: null,
   tab: 'today',
-  meals: [], batches: [], weights: [], health: [], recipes: [],
-  feed: null, cook: null, stool: null,
+  meals: [], batches: [], weights: [], health: [], recipes: [], plans: [],
+  feed: null, cook: null, stool: null, planEdit: null, planStart: null,
   recipeFilter: 'All',
   historyDay: C.todayStr(),
   trendDays: 14,
@@ -48,10 +48,16 @@ const productLabel = () => C.PRODUCT_LABEL[S.settings.supplementProduct] || 'Bal
 const mealsOn = day => S.meals.filter(m => m.day === day);
 const activeBatches = () => S.batches.filter(b => b.data.status === 'active');
 const servedFromBatch = id => S.meals.filter(m => m.data.batchId === id).reduce((s, m) => s + num(m.data.portion), 0);
+const planFor = (day, mt) => S.plans.find(p => p.day === day && p.data.mealType === mt);
+const batchById = id => (id ? S.batches.find(b => b.id === id) : null);
 const stools = () => S.health.filter(h => h.data.type === 'stool' || (h.data.stool && !h.data.type));
 const ing = k => C.ingredient(k, S.settings);
 const proteinsOf = rows => [...new Set(rows.filter(([k]) => ing(k)?.role === 'protein').map(([k]) => ing(k)?.short || k))];
-const mixTitle = rows => rows.map(([k]) => ing(k)?.short || k).filter((v, i, a) => a.indexOf(v) === i).slice(0, 4).join(', ');
+const ROLE_ORDER = ['protein', 'carb', 'veg'];
+const mixTitle = rows => rows
+  .filter(([k]) => ROLE_ORDER.includes(ing(k)?.role || 'veg'))
+  .sort(([a], [b]) => ROLE_ORDER.indexOf(ing(a)?.role || 'veg') - ROLE_ORDER.indexOf(ing(b)?.role || 'veg'))
+  .map(([k]) => ing(k)?.short || k).filter((v, i, a) => a.indexOf(v) === i).slice(0, 4).join(', ');
 
 function dayTotals(day) {
   const t = { home: 0, kibble: 0, snack: 0, total: 0, supplement: 0, meals: 0 };
@@ -70,16 +76,17 @@ function dayTotals(day) {
 async function loadAll() {
   setSync('Syncing…');
   const from = C.addDays(C.todayStr(), -120);
-  const [settings, meals, batches, weights, health, recipes] = await Promise.all([
+  const [settings, meals, batches, weights, health, recipes, plans] = await Promise.all([
     loadSettings(DEFAULT_SETTINGS),
     store.list('meal', { from }),
     store.list('batch'),
     store.list('weight'),
     store.list('health', { from }),
     store.list('recipe'),
+    store.list('plan'),
   ]);
   S.settings = { ...DEFAULT_SETTINGS, ...settings };
-  Object.assign(S, { meals, batches, weights, health });
+  Object.assign(S, { meals, batches, weights, health, plans });
   S.recipes = recipes.map(r => ({ ...r.data, _rowId: r.id, custom: true }));
   setSync(store.mode === 'local' ? 'Demo mode' : `Synced ${new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`);
 }
@@ -90,7 +97,7 @@ function scheduleReload() {
   reloadTimer = setTimeout(async () => {
     try {
       await loadAll();
-      if (['today', 'trends', 'recipes'].includes(S.tab)) render();
+      if (['today', 'trends', 'recipes'].includes(S.tab) || (S.tab === 'plan' && !S.planEdit)) render();
     } catch (e) { console.warn(e); }
   }, 600);
 }
@@ -124,6 +131,7 @@ function render() {
   const navTab = S.tab === 'recipes' ? 'cook' : S.tab;
   document.querySelectorAll('#tabbar button').forEach(b =>
     b.setAttribute('aria-current', b.dataset.tab === navTab ? 'page' : 'false'));
+  $('#settings-link')?.setAttribute('aria-current', S.tab === 'settings' ? 'page' : 'false');
   Object.values(S.charts).forEach(c => c?.destroy?.());
   S.charts = {};
   $('#main').innerHTML = VIEWS[S.tab]();
@@ -204,10 +212,12 @@ function recipeOptions(selected, placeholder) {
 }
 
 function mixEditorHTML(scope, draft, targetKcal) {
+  const batches = scope === 'cook' ? [] : activeBatches();
+  const batchOpts = batches.length ? `<optgroup label="Cooked batches">${batches.map(b => `<option value="batch:${b.id}">${esc(b.data.title || b.data.recipeTitle)} · ${dayLabel(b.day)}</option>`).join('')}</optgroup>` : '';
   return `
-    <div class="field"><label for="${scope}-tpl">Quick-add a Balance IT recipe (optional)</label>
-      <select id="${scope}-tpl" data-action-change="mix-template" data-scope="${scope}">${recipeOptions('', 'Start from a recipe…')}</select>
-      <p class="small muted">Fills in amounts for ${fmt(targetKcal)} kcal. Then change, add or remove anything to match what you actually cooked.</p>
+    <div class="field"><label for="${scope}-tpl">${batches.length ? 'Quick-add a cooked batch or recipe (optional)' : 'Quick-add a Balance IT recipe (optional)'}</label>
+      <select id="${scope}-tpl" data-action-change="mix-template" data-scope="${scope}"><option value="">Start from…</option>${batchOpts}${recipeOptions('')}</select>
+      <p class="small muted">Fills in amounts for ${fmt(targetKcal)} kcal. Then change, add or remove anything to match what you actually ${scope === 'plan' ? 'plan to serve' : 'cooked'}.</p>
     </div>
     <div class="mix-rows">
       ${draft.items.map((it, i) => {
@@ -243,6 +253,25 @@ function newMixItems(recipe, kcal) {
   return C.scaleRecipe(recipe, kcal, S.settings).items.map(i => ({ key: i.key, grams: C.round(i.grams, i.grams < 5 ? 2 : 0) }));
 }
 const evalDraft = d => C.evaluateMix(d.items, S.settings, { templateId: d.templateId, customRecipes: custom() });
+
+// Batch helpers: a portion of a cooked batch is just its ingredients scaled down.
+function batchItems(b, kcal) {
+  const f = b.data.kcal > 0 ? kcal / b.data.kcal : 0;
+  return (b.data.items || []).map(([k, g]) => ({ key: k, grams: C.round(g * f, g * f < 5 ? 2 : 0) }));
+}
+function batchHintHTML(draft, kcal) {
+  const b = batchById(draft.batchId);
+  if (!b || kcal <= 0 || !b.data.kcalPerGram) return '';
+  const portion = kcal / b.data.kcalPerGram;
+  const rem = num(b.data.mixGrams) - servedFromBatch(b.id);
+  return `<div class="alert info small">From batch <strong>${esc(b.data.title || b.data.recipeTitle)}</strong>: weigh about <strong>${gr(portion)} g</strong> of the mixed batch (${gr(Math.max(0, rem))} g left).${portion > rem + 1 ? ' <strong>Not enough left in the batch.</strong>' : ''}</div>`;
+}
+function mixTitleOf(e, draft) {
+  if (e.kcal <= 0) return 'Kibble only';
+  if (e.rateSource === 'verified') return e.template.title;
+  const b = batchById(draft.batchId);
+  return b ? (b.data.title || 'Batch') : 'Custom: ' + mixTitle(e.rows);
+}
 
 // ---------- stool assessment ----------
 function mealsBefore(iso, hours = 36) {
@@ -300,7 +329,6 @@ VIEWS.today = () => {
   const s = S.settings, p = plan(), today = C.todayStr();
   const t = dayTotals(today);
   const left = s.dailyKcalTarget - t.total;
-  const batches = activeBatches();
   const todays = mealsOn(today);
   const done = m => todays.some(x => x.data.mealType === m);
   const lastStool = stools().find(h => h.day === today);
@@ -327,11 +355,15 @@ VIEWS.today = () => {
       <div class="stat"><div class="v">${fmt(p.perMeal.kibbleCups, 2)}</div><div class="l">cup kibble (${fmt(p.perMeal.kibble)} kcal)</div></div>
       <div class="stat"><div class="v">${fmt(s.treatKcalAllowance - t.snack)}</div><div class="l">snack kcal left today</div></div>
     </div>
-    ${batches.length ? batches.map(b => {
-      const d = b.data, rem = num(d.mixGrams) - servedFromBatch(b.id);
-      const portion = p.perMeal.home / d.kcalPerGram;
-      return `<div class="alert info"><strong>${esc(d.title || d.recipeTitle)}</strong>: serve <strong>${gr(portion)} g</strong> + <strong>${fmt(d.rate * p.perMeal.home, 2)} g ${esc(productLabel())}</strong> per meal · ${gr(Math.max(0, rem))} g left (~${fmt(Math.max(0, rem) / portion, 1)} meals)</div>`;
-    }).join('') : `<div class="alert info">No batch cooked. <a href="#cook">Cook a batch</a> to get per-meal portions, or weigh ingredients when you log a meal.</div>`}
+  </section>
+
+  <section class="card">
+    <div class="card-head"><h3>Today's plan</h3><a href="#plan" class="small">Meal plan</a></div>
+    ${MAIN_MEALS.map(mt => {
+      const r = planFor(today, mt);
+      if (!r) return `<div class="plan-slot"><div><strong>${mt}</strong> <span class="muted small">${done(mt) ? '✓ logged · ' : ''}not planned</span></div><div class="btn-row"><button class="btn small" data-action="plan-open" data-day="${today}" data-mt="${mt}">+ Plan</button></div></div>`;
+      return planSlotBody(r, today, done(mt));
+    }).join('')}
   </section>
 
   <section class="card">
@@ -357,23 +389,27 @@ function stoolSummary(h) {
 }
 
 // ---------- FEED ----------
-function initFeed(mealType) {
+function initFeed(mealType, fromPlan) {
   const p = plan();
   const hour = new Date().getHours();
-  const batch = activeBatches()[0];
   const logged = m => mealsOn(C.todayStr()).some(x => x.data.mealType === m);
   const nextMeal = !logged('Breakfast') && hour < 15 ? 'Breakfast' : (!logged('Dinner') ? 'Dinner' : 'Snack');
+  const mt = mealType || nextMeal;
+  // Pre-fill from the meal plan when there is one for this meal today.
+  const pr = fromPlan || (mt !== 'Snack' && !logged(mt) ? planFor(C.todayStr(), mt) : null);
+  const items = pr ? (pr.data.items || []).map(i => ({ key: i.key, grams: i.grams })) : [];
   S.feed = {
-    mealType: mealType || nextMeal,
+    mealType: mt,
     time: localDT(),
-    source: batch ? 'batch' : 'mix',
-    batchId: batch?.id || '',
-    portion: batch ? C.round(p.perMeal.home / batch.data.kcalPerGram) : '',
-    items: [{ key: '', grams: '' }],
-    templateId: null,
-    kibbleCups: C.round(p.perMeal.kibbleCups, 2),
+    source: pr ? 'plan' : 'mix',
+    planId: pr?.id || null,
+    planDay: pr?.day || null,
+    batchId: pr?.data.batchId || '',
+    items: items.length ? items : [{ key: '', grams: '' }],
+    templateId: pr?.data.templateId || null,
+    kibbleCups: pr ? num(pr.data.kibbleCups) : C.round(p.perMeal.kibbleCups, 2),
     snacks: [{ desc: '', kcal: '' }],
-    notes: '',
+    notes: pr?.data.notes || '',
   };
 }
 
@@ -384,26 +420,13 @@ function feedCalc() {
     const snackKcal = snacks.reduce((a, x) => a + x.kcal, 0);
     return { snack: true, snacks, snackKcal, total: snackKcal, home: 0, supp: 0, kibbleKcal: 0 };
   }
-  let home = 0, supp = 0, e = null, batch = null, portion = 0, title = '', proteins = [], rateSource = null, status = 'ok';
-  if (f.source === 'batch') {
-    batch = S.batches.find(b => b.id === f.batchId);
-    if (batch) {
-      portion = num(f.portion);
-      home = portion * batch.data.kcalPerGram;
-      supp = home * batch.data.rate;
-      title = batch.data.title || batch.data.recipeTitle;
-      proteins = batch.data.proteins || proteinsOf(batch.data.items || []);
-      rateSource = batch.data.rateSource || 'verified';
-      status = batch.data.evalStatus || 'ok';
-    }
-  } else {
-    e = evalDraft(f);
-    home = e.kcal; supp = e.supplement;
-    portion = e.rows.reduce((a, [, g]) => a + g, 0);
-    title = e.rateSource === 'verified' ? e.template.title : 'Custom: ' + mixTitle(e.rows);
-    proteins = proteinsOf(e.rows);
-    rateSource = e.rateSource; status = e.status;
-  }
+  const e = evalDraft(f);
+  const home = e.kcal, supp = e.supplement;
+  const batch = batchById(f.batchId);
+  const portion = batch && batch.data.kcalPerGram && home > 0 ? home / batch.data.kcalPerGram : e.rows.reduce((a, [, g]) => a + g, 0);
+  const title = mixTitleOf(e, f);
+  const proteins = proteinsOf(e.rows);
+  const rateSource = home > 0 ? e.rateSource : null, status = home > 0 ? e.status : 'ok';
   const kibbleKcal = num(f.kibbleCups) * s.kibbleKcalPerCup;
   return { snack: false, home, supp, e, batch, portion, title, proteins, rateSource, status, kibbleKcal, total: home + kibbleKcal };
 }
@@ -421,13 +444,7 @@ function feedCalcHTML() {
       <p class="small muted" style="margin-top:.5rem">Snack budget left today: <strong>${fmt(snackLeft)}</strong> of ${fmt(s.treatKcalAllowance)} kcal · Day total after this: <strong>${fmt(after)}</strong> of ${fmt(s.dailyKcalTarget)} kcal</p>
       ${snackLeft < 0 ? '<div class="alert warn">Over the snack budget. Consider trimming the next meal a little.</div>' : ''}`;
   }
-  let statusHTML = '';
-  if (f.source === 'mix') statusHTML = mixStatusHTML(c.e, 'feed');
-  else if (c.batch) {
-    const rem = num(c.batch.data.mixGrams) - servedFromBatch(c.batch.id);
-    statusHTML = `<div class="alert ${c.rateSource === 'verified' ? 'ok' : 'info'} small">${c.rateSource === 'verified' ? 'Batch matches a Balance IT recipe.' : 'Batch is a custom mix (estimated amount).'}${c.status !== 'ok' ? ' It was saved with warnings.' : ''}</div>`;
-    if (c.portion > rem + 1) statusHTML += `<div class="alert warn">Only about ${gr(Math.max(0, rem))} g of this batch should be left.</div>`;
-  }
+  const statusHTML = batchHintHTML(f, c.home) + mixStatusHTML(c.e, 'feed');
   return `
     ${statusHTML}
     <div class="supp"><div><div class="l">Add ${esc(productLabel())}${c.rateSource === 'estimate' ? ' (estimate)' : ''}</div><div class="small">mix in after warming</div></div><div class="v">${fmt(c.supp, 2)} g</div></div>
@@ -442,12 +459,6 @@ function feedCalcHTML() {
 VIEWS.feed = () => {
   if (!S.feed) initFeed();
   const f = S.feed, s = S.settings, p = plan();
-  const batches = activeBatches();
-  if (f.source === 'batch' && batches.length && !batches.some(b => b.id === f.batchId)) {
-    f.batchId = batches[0].id;
-    f.portion = C.round(p.perMeal.home / batches[0].data.kcalPerGram);
-  }
-  const batch = S.batches.find(b => b.id === f.batchId);
   const head = `
   <section class="card">
     <div class="card-head"><h2>Log</h2><button class="btn small" data-action="feed-reset">Reset</button></div>
@@ -476,18 +487,9 @@ VIEWS.feed = () => {
   return `${head}
   <section class="card">
     <h3>Home-cooked + Balance IT</h3>
-    <div class="seg" style="margin-bottom:.75rem">
-      <button data-action="feed-source" data-v="batch" aria-pressed="${f.source === 'batch'}">From a cooked batch</button>
-      <button data-action="feed-source" data-v="mix" aria-pressed="${f.source === 'mix'}">Weigh ingredients</button>
-    </div>
-    ${f.source === 'batch' ? (batches.length ? `
-      <div class="field"><label for="f-batch">Batch</label>
-        <select id="f-batch" data-action-change="feed-batch">${batches.map(b => `<option value="${b.id}" ${b.id === f.batchId ? 'selected' : ''}>${esc(b.data.title || b.data.recipeTitle)} · ${dayLabel(b.day)}</option>`).join('')}</select>
-      </div>
-      ${batch ? `<div class="field"><label for="f-portion">Portion of batch (g)</label>
-        <div class="inline"><input id="f-portion" type="number" inputmode="decimal" name="portion" value="${esc(f.portion)}" data-live="feed"><span class="unit">suggested ${gr(p.perMeal.home / batch.data.kcalPerGram)} g</span></div></div>` : ''}
-    ` : `<div class="alert info">No active batch. <a href="#cook">Cook a batch</a>, or switch to "Weigh ingredients".</div>`)
-    : mixEditorHTML('feed', f, p.perMeal.home)}
+    ${f.source === 'plan' ? `<div class="alert info small">Pre-filled from the meal plan${f.planDay && f.planDay !== C.todayStr() ? ` for ${dayLabel(f.planDay)}` : ''}. Change anything to match what he actually ate.</div>`
+      : `<p class="small muted">${planFor(C.todayStr(), f.mealType) ? `<a href="#" data-action="feed-from-plan">Use today's planned ${esc(f.mealType.toLowerCase())}</a> · ` : ''}<a href="#plan">Meal plan</a></p>`}
+    ${mixEditorHTML('feed', f, p.perMeal.home)}
   </section>
 
   <section class="card">
@@ -577,6 +579,98 @@ VIEWS.cook = () => {
     </ol>
   </section>
   <button class="btn primary block" data-action="cook-save">Save batch</button>`;
+};
+
+// ---------- MEAL PLAN ----------
+function openPlanEditor(day, mt) {
+  const r = planFor(day, mt);
+  if (r) {
+    const d = r.data;
+    S.planEdit = { id: r.id, day, mealType: mt, items: (d.items || []).map(i => ({ ...i })), templateId: d.templateId || null, batchId: d.batchId || '', kibbleCups: d.kibbleCups, notes: d.notes || '', fill: false };
+  } else {
+    // Start from the most recent earlier plan for the same meal, if any.
+    const prev = S.plans.filter(p => p.data.mealType === mt && p.day < day).sort((a, b) => b.day.localeCompare(a.day))[0];
+    const d = prev?.data;
+    S.planEdit = {
+      day, mealType: mt,
+      items: d && d.items?.length ? d.items.map(i => ({ ...i })) : [{ key: '', grams: '' }],
+      templateId: d?.templateId || null, batchId: d?.batchId || '',
+      kibbleCups: d ? d.kibbleCups : C.round(plan().perMeal.kibbleCups, 2),
+      notes: '', fill: false, copiedFrom: prev?.day || null,
+    };
+  }
+  S.planScroll = true;
+}
+
+function planCalcHTML() {
+  const ed = S.planEdit, e = evalDraft(ed), s = S.settings, p = plan();
+  const kib = num(ed.kibbleCups) * s.kibbleKcalPerCup;
+  return `${batchHintHTML(ed, e.kcal)}${mixStatusHTML(e, 'plan')}
+    <div class="supp"><div><div class="l">${esc(productLabel())}${e.rateSource === 'estimate' && e.kcal > 0 ? ' (estimate)' : ''}</div><div class="small">${fmt(e.kcal)} kcal home-cooked + ${fmt(kib)} kcal kibble = <strong>${fmt(e.kcal + kib)}</strong> (target ${fmt(p.perMeal.home + p.perMeal.kibble)})</div></div><div class="v">${fmt(e.supplement, 2)} g</div></div>`;
+}
+
+function planSlotBody(r, today, logged) {
+  const d = r.data;
+  return `<div class="plan-slot">
+    <div class="plan-main">
+      <div><strong>${esc(d.mealType)}</strong>${logged ? ' <span class="badge core">✓ logged</span>' : ''}</div>
+      <div class="small">${esc(d.title)}</div>
+      <div class="small muted">${fmt(d.homeKcal)} kcal home-cooked · <strong>${fmt(d.supplement, 2)} g</strong> ${esc(productLabel())}${d.rateSource === 'estimate' ? ' (est.)' : ''} · ${fmt(d.kibbleCups, 2)} cup kibble</div>
+      ${d.status && d.status !== 'ok' ? '<div class="small" style="color:var(--warn)">Has warnings: tap Edit to check</div>' : ''}
+      ${d.notes ? `<div class="small muted">${esc(d.notes)}</div>` : ''}
+    </div>
+    <div class="btn-row">
+      ${r.day === today ? `<button class="btn small ${logged ? '' : 'primary'}" data-action="plan-feed" data-id="${r.id}">${logged ? 'Log again' : 'Add to today\'s meal'}</button>` : ''}
+      <button class="btn small" data-action="plan-open" data-day="${r.day}" data-mt="${esc(d.mealType)}">Edit</button>
+    </div>
+  </div>`;
+}
+
+function planEditorHTML() {
+  const ed = S.planEdit, p = plan();
+  return `<div class="plan-slot editing">
+    <div class="card-head"><h3>${esc(ed.mealType)} · ${dayLabel(ed.day)}</h3></div>
+    ${ed.copiedFrom ? `<p class="small muted">Started as a copy of ${dayLabel(ed.copiedFrom)}. Change as needed.</p>` : ''}
+    ${mixEditorHTML('plan', ed, p.perMeal.home)}
+    <div class="grid2">
+      <div class="field"><label for="pl-kib">Kibble (cups)</label><div class="inline"><input id="pl-kib" type="number" inputmode="decimal" step="0.05" min="0" name="kibbleCups" value="${esc(ed.kibbleCups)}" data-live="plan"><span class="unit">suggested ${fmt(p.perMeal.kibbleCups, 2)}</span></div></div>
+      <div class="field"><label for="pl-notes">Notes</label><input id="pl-notes" name="notes" value="${esc(ed.notes)}" data-live="plan" placeholder="optional"></div>
+    </div>
+    <div id="plan-calc">${planCalcHTML()}</div>
+    <label class="check"><input type="checkbox" name="fill" data-live="plan" ${ed.fill ? 'checked' : ''}> Also use for the rest of this week's empty ${esc(ed.mealType.toLowerCase())}s</label>
+    <div class="btn-row">
+      <button class="btn primary" data-action="plan-save">Save plan</button>
+      <button class="btn" data-action="plan-cancel">Cancel</button>
+      ${ed.id ? '<button class="btn danger" data-action="plan-del">Remove</button>' : ''}
+    </div>
+  </div>`;
+}
+
+VIEWS.plan = () => {
+  const today = C.todayStr(), p = plan();
+  if (!S.planStart) S.planStart = today;
+  const days = Array.from({ length: 7 }, (_, i) => C.addDays(S.planStart, i));
+  const ed = S.planEdit;
+  return `
+  <section class="card">
+    <div class="card-head"><h2>Meal plan</h2>
+      <div class="btn-row" style="margin:0"><button class="btn small" data-action="plan-week" data-d="-7" aria-label="Previous week">‹</button><button class="btn small" data-action="plan-week" data-d="0">From today</button><button class="btn small" data-action="plan-week" data-d="7" aria-label="Next week">›</button></div>
+    </div>
+    <p class="small muted">Plan breakfast and dinner ahead: about ${fmt(p.perMeal.home)} kcal home-cooked + ${fmt(p.perMeal.kibbleCups, 2)} cup kibble each. On the day, tap <strong>Add to today's meal</strong> to pre-fill Feed, then adjust to what he actually ate.</p>
+  </section>
+  ${days.map(day => `<section class="card plan-day ${day === today ? 'is-today' : ''}">
+    <div class="card-head"><h3>${day === today ? 'Today · ' : ''}${dayLabel(day)}</h3></div>
+    ${MAIN_MEALS.map(mt => {
+      if (ed && ed.day === day && ed.mealType === mt) return planEditorHTML();
+      const r = planFor(day, mt);
+      const logged = mealsOn(day).some(m => m.data.mealType === mt);
+      if (!r) return `<div class="plan-slot"><div><strong>${mt}</strong> <span class="muted small">${logged ? '✓ logged · ' : ''}not planned</span></div><div class="btn-row"><button class="btn small" data-action="plan-open" data-day="${day}" data-mt="${mt}">+ Plan</button></div></div>`;
+      return planSlotBody(r, today, logged);
+    }).join('')}
+  </section>`).join('')}`;
+};
+AFTER.plan = () => {
+  if (S.planScroll) { S.planScroll = false; document.querySelector('.plan-slot.editing')?.scrollIntoView({ block: 'start', behavior: 'smooth' }); }
 };
 
 // ---------- RECIPES ----------
@@ -948,9 +1042,10 @@ function loginHTML(err = '') {
 }
 
 // ---------------- actions ----------------
-const draftOf = scope => (scope === 'feed' ? S.feed : S.cook);
+const draftOf = scope => (scope === 'feed' ? S.feed : scope === 'plan' ? S.planEdit : S.cook);
 const rerenderCalc = scope => {
   if (scope === 'feed') $('#feed-calc').innerHTML = feedCalcHTML();
+  else if (scope === 'plan') $('#plan-calc').innerHTML = planCalcHTML();
   else $('#cook-calc').innerHTML = cookCalcHTML();
 };
 
@@ -962,12 +1057,68 @@ const ACTIONS = {
   },
   'start-meal': el => { initFeed(el.dataset.v); go('feed'); },
   'feed-reset': () => { initFeed(S.feed?.mealType); render(); },
-  'feed-meal': el => { S.feed.mealType = el.dataset.v; if (S.tab !== 'feed') go('feed'); else render(); },
-  'feed-source': el => {
-    S.feed.source = el.dataset.v;
-    const b = S.batches.find(x => x.id === S.feed.batchId) || activeBatches()[0];
-    if (el.dataset.v === 'batch' && b) { S.feed.batchId = b.id; S.feed.portion = C.round(plan().perMeal.home / b.data.kcalPerGram); }
+  'feed-meal': el => {
+    const v = el.dataset.v, f = S.feed;
+    const untouched = f.source === 'plan' || !f.items.some(i => i.key);
+    if (v !== 'Snack' && v !== f.mealType && untouched) { const time = f.time; initFeed(v); S.feed.time = time; }
+    else S.feed.mealType = v;
+    if (S.tab !== 'feed') go('feed'); else render();
+  },
+  'feed-from-plan': () => {
+    const r = planFor(C.todayStr(), S.feed.mealType);
+    if (r) { const time = S.feed.time; initFeed(S.feed.mealType, r); S.feed.time = time; render(); }
+  },
+  'plan-feed': el => {
+    const r = S.plans.find(x => x.id === el.dataset.id);
+    if (!r) return;
+    initFeed(r.data.mealType, r);
+    go('feed');
+  },
+  'plan-week': el => {
+    const d = Number(el.dataset.d);
+    S.planStart = d ? C.addDays(S.planStart || C.todayStr(), d) : C.todayStr();
+    S.planEdit = null;
     render();
+  },
+  'plan-open': el => {
+    openPlanEditor(el.dataset.day, el.dataset.mt);
+    if (S.tab !== 'plan') { S.planStart = C.todayStr(); go('plan'); } else render();
+  },
+  'plan-cancel': () => { S.planEdit = null; render(); },
+  async 'plan-del'() {
+    const ed = S.planEdit;
+    if (!ed?.id || !confirm(`Remove the ${ed.mealType.toLowerCase()} plan for ${dayLabel(ed.day)}?`)) return;
+    S.planEdit = null;
+    await removeRec(ed.id, 'Plan removed');
+  },
+  async 'plan-save'(el) {
+    const ed = S.planEdit, e = evalDraft(ed);
+    if (e.kcal <= 0 && !num(ed.kibbleCups)) { toast('Add ingredients or kibble first'); return; }
+    if (e.status === 'off' && !confirm('This mix failed a safety check (see the red box). Save the plan anyway?')) return;
+    el.disabled = true;
+    const data = {
+      mealType: ed.mealType,
+      items: ed.items.filter(i => i.key && num(i.grams) > 0).map(i => ({ key: i.key, grams: num(i.grams) })),
+      templateId: e.rateSource === 'verified' ? e.template.id : (ed.templateId || null),
+      batchId: ed.batchId || null,
+      title: mixTitleOf(e, ed), proteins: proteinsOf(e.rows),
+      homeKcal: C.round(e.kcal, 1), supplement: C.round(e.supplement, 2),
+      rateSource: e.kcal > 0 ? e.rateSource : null, status: e.kcal > 0 ? e.status : 'ok',
+      kibbleCups: num(ed.kibbleCups), notes: ed.notes || '', by: S.user?.email || null,
+    };
+    try {
+      let n = 0;
+      if (ed.fill) {
+        const start = S.planStart || C.todayStr();
+        for (let i = 0; i < 7; i++) {
+          const day = C.addDays(start, i);
+          if (day > ed.day && !planFor(day, ed.mealType)) { await store.save({ kind: 'plan', day, data }); n++; }
+        }
+      }
+      await save({ ...(ed.id ? { id: ed.id } : {}), kind: 'plan', day: ed.day, data }, n ? `Plan saved (+${n} more day${n > 1 ? 's' : ''})` : 'Plan saved');
+      S.planEdit = null;
+      render();
+    } finally { if (el.isConnected) el.disabled = false; }
   },
   'mix-add': el => { draftOf(el.dataset.scope).items.push({ key: '', grams: '' }); render(); },
   'mix-del': el => {
@@ -1006,6 +1157,7 @@ const ACTIONS = {
     if (c.total <= 0) { toast('Nothing to save yet'); return; }
     const time = f.time ? new Date(f.time) : new Date();
     let data;
+    if (!c.snack && c.home <= 0 && !confirm('No home-cooked food entered (kibble only). Save anyway?')) return;
     if (c.snack) {
       data = { time: time.toISOString(), mealType: 'Snack', snacks: c.snacks, snackKcal: C.round(c.snackKcal, 1), totalKcal: C.round(c.snackKcal, 1), notes: f.notes, by: S.user?.email || null };
     } else {
@@ -1014,10 +1166,10 @@ const ACTIONS = {
         && !confirm(`${f.mealType} is already logged for that day. Log another?`)) return;
       data = {
         time: time.toISOString(), mealType: f.mealType, source: f.source,
-        batchId: f.source === 'batch' ? f.batchId : null,
-        title: c.title, proteins: c.proteins, templateId: f.source === 'mix' ? f.templateId : (c.batch?.data.templateId || null),
+        batchId: c.batch ? c.batch.id : null, planId: f.planId || null,
+        title: c.title, proteins: c.proteins, templateId: c.e.rateSource === 'verified' ? c.e.template.id : (f.templateId || null),
         portion: C.round(c.portion, 1),
-        items: f.source === 'mix' ? c.e.rows : null,
+        items: c.e.rows,
         homeKcal: C.round(c.home, 1), supplement: C.round(c.supp, 2), product: S.settings.supplementProduct,
         rateSource: c.rateSource, evalStatus: c.status,
         kibbleCups: num(f.kibbleCups), kibbleKcal: C.round(c.kibbleKcal, 1),
@@ -1051,17 +1203,16 @@ const ACTIONS = {
       evalStatus: e.status, checks: e.checks.map(x => x.text), status: 'active',
       notes: S.cook.notes, by: S.user?.email || null,
     };
-    const row = await save({ kind: 'batch', day: C.todayStr(), data }, 'Batch saved');
+    await save({ kind: 'batch', day: C.todayStr(), data }, 'Batch saved. Pick it under Quick-add in Plan or Feed.');
     S.cook = null;
-    initFeed();
-    if (row?.id) { S.feed.source = 'batch'; S.feed.batchId = row.id; S.feed.portion = C.round(plan().perMeal.home / data.kcalPerGram); }
-    go('today');
+    S.feed = null;
+    go('plan');
   },
   async 'batch-done'(el) {
     const b = S.batches.find(x => x.id === el.dataset.id);
     if (!b) return;
     await save({ id: b.id, kind: 'batch', day: b.day, data: { ...b.data, status: 'done' } }, 'Batch marked finished');
-    if (S.feed?.batchId === b.id) S.feed = null;
+    if (S.feed?.batchId === b.id) S.feed.batchId = '';
     render();
   },
   'recipe-filter': el => { S.recipeFilter = el.dataset.v; render(); },
@@ -1120,7 +1271,7 @@ const ACTIONS = {
   },
   async 'export-json'() {
     const out = {};
-    for (const k of ['settings', 'meal', 'batch', 'weight', 'health', 'recipe']) out[k] = await store.list(k);
+    for (const k of ['settings', 'meal', 'batch', 'weight', 'health', 'recipe', 'plan']) out[k] = await store.list(k);
     download('chibii-data.json', JSON.stringify(out, null, 2), 'application/json');
   },
   async signout() { await store.signOut(); S.user = null; $('#main').innerHTML = loginHTML(); },
@@ -1137,16 +1288,26 @@ function download(name, text, type) {
 }
 
 const CHANGE = {
-  'feed-batch': el => { S.feed.batchId = el.value; const b = S.batches.find(x => x.id === el.value); if (b) S.feed.portion = C.round(plan().perMeal.home / b.data.kcalPerGram); render(); },
   'mix-template': el => {
     if (!el.value) return;
-    const d = draftOf(el.dataset.scope);
+    const scope = el.dataset.scope, d = draftOf(scope);
+    const kcal = scope === 'cook' ? plan().home * S.cook.days : plan().perMeal.home;
+    if (el.value.startsWith('batch:')) {
+      const b = batchById(el.value.slice(6));
+      if (!b) return;
+      d.items = batchItems(b, kcal);
+      d.templateId = b.data.templateId || null;
+      d.batchId = b.id;
+      render();
+      toast(`Filled with a ${fmt(kcal)} kcal portion of "${b.data.title || 'batch'}".`);
+      return;
+    }
     const r = recipeById(el.value);
-    const kcal = el.dataset.scope === 'feed' ? plan().perMeal.home : plan().home * S.cook.days;
     d.items = newMixItems(r, kcal);
     d.templateId = r.id;
+    if ('batchId' in d) d.batchId = '';
     render();
-    toast(`Filled from "${r.title}". Adjust to what you cooked.`);
+    toast(`Filled from "${r.title}". Adjust as needed.`);
   },
   'mix-key': el => {
     const d = draftOf(el.dataset.scope);
@@ -1177,6 +1338,10 @@ const LIVE = {
     $('#feed-calc').innerHTML = feedCalcHTML();
   },
   stool: el => { S.stool[el.name] = el.value; },
+  plan: el => {
+    S.planEdit[el.name] = el.type === 'checkbox' ? el.checked : el.value;
+    if (el.name === 'kibbleCups') $('#plan-calc').innerHTML = planCalcHTML();
+  },
 };
 
 const FORMS = {

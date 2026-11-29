@@ -119,7 +119,8 @@ class SupabaseBackend {
 export let store = null;
 
 export async function initStore() {
-  if (CONFIG.SUPABASE_URL && CONFIG.SUPABASE_ANON_KEY) {
+  const demo = new URLSearchParams(location.search).has('demo'); // ?demo forces local demo mode (for testing)
+  if (!demo && CONFIG.SUPABASE_URL && CONFIG.SUPABASE_ANON_KEY) {
     const { createClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.57.4/+esm');
     const client = createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_ANON_KEY, {
       auth: { persistSession: true, autoRefreshToken: true },

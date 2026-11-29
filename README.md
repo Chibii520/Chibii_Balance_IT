@@ -105,10 +105,12 @@ It then opens like an app. Sign in once on each device.
 
 | When | Where | What |
 |---|---|---|
+| Weekend / any time | **Plan** | Plan breakfast and dinner for the week: quick-add a cooked batch or recipe, then change ingredients as needed. "Also use for the rest of this week" copies a meal to the empty days. Each plan shows its Balance IT amount. |
 | Cooking day | **Cook** | Optionally quick-add a recipe, then set the ingredients to what you actually cooked (add/remove rows, several proteins or veggies are fine). Enter cooked grams and save the batch. |
-| Breakfast / Dinner | **Feed** | Serve a portion from a batch, or weigh ingredients for this bowl. The app gives the grams of Balance IT. Add kibble cups and save. |
+| Breakfast / Dinner | **Plan → Add to today's meal** (or **Feed**) | Feed opens pre-filled from today's plan. Adjust to what he actually ate (a batch portion also tells you how many grams of the mixed batch to weigh), check the Balance IT grams, and save. Without a plan, quick-add a batch or recipe, or enter the ingredients. |
 | Snacks | **Feed → Snack** | List each extra with a description and estimated kcal, or tap a saved quick-pick. |
 | After a walk | **Health** | Log the stool: consistency (picked from plain descriptions, or "not sure"), colour, mucus, blood, effort, optional photo. Red flags are highlighted, and each entry shows what he ate in the previous 36 h. |
+| Settings | **⚙️ (top right)** | Calorie target, kibble, snack quick-picks, custom ingredients, health notes. |
 | Any time | **Today / Trends** | Calories against target (14/30-day chart and averages), day-by-day history, and occasional weigh-ins. |
 
 **Tips**
