@@ -1,0 +1,299 @@
+import { INGREDIENTS, RECIPES, AAFCO_PER_1000, LA_TARGET_PER_1000 } from './data.js';
+
+export const round = (n, d = 0) => {
+  if (n == null || !isFinite(n)) return 0;
+  const f = 10 ** d;
+  return Math.round(n * f) / f;
+};
+
+export function ingredient(key, settings) {
+  return INGREDIENTS[key] || settings?.customIngredients?.[key] || null;
+}
+
+export function allRecipes(customRecipes = []) {
+  return [...RECIPES, ...customRecipes];
+}
+
+export function findRecipe(id, customRecipes = []) {
+  return allRecipes(customRecipes).find(r => r.id === id) || null;
+}
+
+export function itemKcal(key, grams, settings) {
+  const ing = ingredient(key, settings);
+  return ing ? (ing.kcal * (Number(grams) || 0)) / 100 : 0;
+}
+
+export function itemsKcal(items, settings) {
+  return items.reduce((s, [k, g]) => s + itemKcal(k, g, settings), 0);
+}
+
+export function itemsMacros(items, settings) {
+  const m = { protein: 0, fat: 0, carb: 0 };
+  for (const [k, g] of items) {
+    const ing = ingredient(k, settings);
+    if (!ing) continue;
+    m.protein += (ing.protein || 0) * g / 100;
+    m.fat += (ing.fat || 0) * g / 100;
+    m.carb += (ing.carb || 0) * g / 100;
+  }
+  return m;
+}
+
+// Calories of the recipe as written, computed with the same ingredient table used for actual meals,
+// so feeding the exact recipe gives exactly Balance IT's supplement amount.
+export function recipeKcal(recipe, settings) {
+  return itemsKcal(recipe.items, settings);
+}
+
+const PRODUCT_FACTOR = { canine: 1, canine_plus: 1.14 };
+export const PRODUCT_LABEL = {
+  canine: 'Balance IT Canine',
+  canine_plus: 'Balance IT Canine Plus',
+};
+
+// grams of supplement per kcal of home-cooked food for this recipe
+export function supplementRate(recipe, settings) {
+  const k = recipeKcal(recipe, settings);
+  const factor = PRODUCT_FACTOR[settings?.supplementProduct] || 1;
+  return k > 0 ? (recipe.bic * factor) / k : 0;
+}
+
+// ---- custom mixes ----
+// Balance IT doesn't publish its formula, so for a mix that isn't one of its recipes we estimate:
+// supplement = home-cooked kcal x (Balance IT g per kcal measured from its recipes for the
+// protein(s) used, weighted by each protein's calories). The rates measured for Chibii were
+// 1.0-1.2 g per 100 kcal. We also check the nutrients the supplement does NOT provide
+// (protein, fat, linoleic acid) against AAFCO minimums and Balance IT's tested range.
+const baseRate = r => { const k = recipeKcal(r); return k > 0 ? r.bic / k : 0; };
+let RATE_CACHE = null;
+export function proteinRates() {
+  if (RATE_CACHE) return RATE_CACHE;
+  const acc = {};
+  for (const r of RECIPES) {
+    const main = r.items.find(([k]) => INGREDIENTS[k]?.role === 'protein');
+    const ref = main && INGREDIENTS[main[0]].rateRef;
+    if (ref) (acc[ref] ||= []).push(baseRate(r));
+  }
+  const all = Object.values(acc).flat();
+  RATE_CACHE = {
+    byRef: Object.fromEntries(Object.entries(acc).map(([k, v]) => [k, v.reduce((a, b) => a + b, 0) / v.length])),
+    mean: all.reduce((a, b) => a + b, 0) / all.length,
+    max: Math.max(...all),
+  };
+  return RATE_CACHE;
+}
+
+const LA_KEY = 'corn_oil';
+const levelRank = { ok: 0, caution: 1, off: 2 };
+
+// items: [{key, grams}]  templateId: Balance IT recipe used for quick-add (optional)
+export function evaluateMix(items, settings, { templateId = null, customRecipes = [] } = {}) {
+  const rows = items.filter(i => i.key && num(i.grams) > 0).map(i => [i.key, num(i.grams)]);
+  const kcal = itemsKcal(rows, settings);
+  const macros = itemsMacros(rows, settings);
+  let la = 0;
+  for (const [k, g] of rows) la += (ingredient(k, settings)?.la || 0) * g / 100;
+  const per1000 = x => (kcal > 0 ? (x / kcal) * 1000 : 0);
+  const pct = {
+    p: kcal ? macros.protein * 4 / kcal * 100 : 0,
+    f: kcal ? macros.fat * 9 / kcal * 100 : 0,
+    c: kcal ? macros.carb * 4 / kcal * 100 : 0,
+  };
+  const checks = [];
+  let status = 'ok';
+  const flag = (level, text) => { checks.push({ level, text }); if (levelRank[level] > levelRank[status]) status = level; };
+  const factor = PRODUCT_FACTOR[settings?.supplementProduct] || 1;
+
+  // 1) Is this (still) a Balance IT recipe?
+  let rate = 0, rateSource = 'estimate', template = null;
+  if (templateId) {
+    template = findRecipe(templateId, customRecipes);
+    if (template) {
+      const e = evaluate(template, rows, settings);
+      if (e.status === 'ok') { rate = supplementRate(template, settings); rateSource = 'verified'; }
+    }
+  }
+
+  // 2) Otherwise estimate from the proteins used
+  const proteins = rows.filter(([k]) => ingredient(k, settings)?.role === 'protein');
+  const protKcal = proteins.reduce((a, [k, g]) => a + itemKcal(k, g, settings), 0);
+  if (rateSource !== 'verified') {
+    const R = proteinRates();
+    let unknown = false;
+    if (protKcal > 0) {
+      rate = proteins.reduce((a, [k, g]) => {
+        const ref = ingredient(k, settings)?.rateRef;
+        if (!ref || !R.byRef[ref]) unknown = true;
+        return a + (itemKcal(k, g, settings) / protKcal) * (R.byRef[ref] ?? R.mean);
+      }, 0) * factor;
+    } else {
+      rate = R.mean * factor;
+    }
+    if (unknown) flag('caution', 'No Balance IT recipe was built with one of these proteins, so the amount uses the average rate. Build this mix at balance.it to confirm.');
+  }
+
+  // 3) Safety checks on what Balance IT Canine doesn't supply
+  if (kcal <= 0) return { kcal: 0, rows, macros, pct, la, rate, rateSource, supplement: 0, checks: [], status: 'ok', suggestOil: 0, template };
+  if (!proteins.length) flag('off', 'Add a protein (meat or fish).');
+  const protein1000 = per1000(macros.protein);
+  if (proteins.length && protein1000 < AAFCO_PER_1000.protein) flag('off', `Too little protein (${round(protein1000)} g per 1000 kcal; minimum ${AAFCO_PER_1000.protein}). Add meat or cut back rice.`);
+  else if (proteins.length && pct.p < 25) flag('caution', `Protein is only ${round(pct.p)}% of calories. For weight loss, more meat and less starch helps keep muscle.`);
+  if (pct.p > 80) flag('off', 'Almost all meat: Balance IT uses its Carnivore Blend (not Canine) for all-meat mixes. Add rice/veg.');
+  else if (pct.p > 70) flag('caution', `Very meat-heavy (${round(pct.p)}% protein calories), above the range Balance IT used with Canine. Add a little rice or veg.`);
+  if (pct.c > 70) flag('off', `Mostly starch (${round(pct.c)}% carb calories). Add more protein.`);
+  if (per1000(macros.fat) < AAFCO_PER_1000.fat) flag('caution', `Very low fat (${fmt1(per1000(macros.fat))} g per 1000 kcal; minimum ${AAFCO_PER_1000.fat}).`);
+
+  const la1000 = per1000(la);
+  const T = LA_TARGET_PER_1000;
+  const oilInfo = ingredient(LA_KEY, settings);
+  const suggestOil = Math.max(0, (T * kcal / 1000 - la) / (oilInfo.la / 100 - oilInfo.kcal / 100 * T / 1000));
+  if (la1000 < AAFCO_PER_1000.la) flag('off', `Not enough linoleic acid (essential fat): ${fmt1(la1000)} g per 1000 kcal, minimum ${AAFCO_PER_1000.la}. Add about ${fmt1(suggestOil)} g corn oil.`);
+  else if (la1000 < T) flag('caution', `Linoleic acid (essential fat) is on the low side (${fmt1(la1000)} g per 1000 kcal). About ${fmt1(suggestOil)} g corn oil gives a safety margin.`);
+
+  const salmon = rows.filter(([k]) => ingredient(k, settings)?.rateRef === 'salmon').reduce((a, [k, g]) => a + itemKcal(k, g, settings), 0);
+  if (protKcal > 0 && salmon / protKcal > 0.6) flag('caution', 'Salmon is most of the protein. Balance IT could not balance salmon-only recipes (too much vitamin D), so mix in chicken or another protein.');
+
+  for (const [k] of rows) {
+    const n = ingredient(k, settings)?.name || '';
+    if (/blueberr/i.test(n)) flag('off', 'Contains blueberry: Chibii is allergic.');
+  }
+
+  return {
+    kcal, rows, macros, pct, la, la1000, rate, rateSource, template,
+    supplement: rate * kcal, checks, status, suggestOil,
+  };
+}
+
+const num = v => { const n = parseFloat(v); return isFinite(n) ? n : 0; };
+const fmt1 = n => round(n, 1);
+
+export function dailyPlan(s) {
+  const food = Math.max(0, s.dailyKcalTarget - s.treatKcalAllowance);
+  const home = food * s.homeCookPct / 100;
+  const kibble = food - home;
+  const meals = Math.max(1, s.mealsPerDay);
+  return {
+    food, home, kibble,
+    kibbleCups: kibble / s.kibbleKcalPerCup,
+    perMeal: { home: home / meals, kibble: kibble / meals, kibbleCups: kibble / meals / s.kibbleKcalPerCup },
+  };
+}
+
+// Scale a recipe to a calorie amount. Returns per-ingredient grams + supplement grams.
+export function scaleRecipe(recipe, kcal, settings) {
+  const base = recipeKcal(recipe, settings);
+  const k = base > 0 ? kcal / base : 0;
+  return {
+    factor: k,
+    items: recipe.items.map(([key, g]) => ({ key, grams: g * k, kcal: itemKcal(key, g * k, settings) })),
+    supplement: supplementRate(recipe, settings) * kcal,
+    kcal,
+  };
+}
+
+// Tolerances for how far an ingredient's share may drift from the Balance IT recipe
+// before we flag it (relative difference of its proportion).
+const TOLERANCE = { protein: 0.15, carb: 0.20, oil: 0.20, fishoil: 0.50, veg: 0.35, other: 0.25 };
+
+// Compare what was actually cooked/served with the template recipe.
+// actualItems: [[key, grams], ...]
+export function evaluate(recipe, actualItems, settings) {
+  const kcal = itemsKcal(actualItems, settings);
+  const base = recipeKcal(recipe, settings);
+  const k = base > 0 ? kcal / base : 0;
+  const issues = [];
+  let status = 'ok';
+  const bump = (lvl) => {
+    if (lvl === 'off') status = 'off';
+    else if (lvl === 'caution' && status === 'ok') status = 'caution';
+  };
+
+  const actualMap = new Map();
+  for (const [key, g] of actualItems) actualMap.set(key, (actualMap.get(key) || 0) + (Number(g) || 0));
+
+  for (const [key, g] of recipe.items) {
+    const ing = ingredient(key, settings);
+    const role = ing?.role || 'other';
+    const expected = g * k;
+    const actual = actualMap.get(key) || 0;
+    const dev = expected > 0 ? actual / expected - 1 : 0;
+    const tol = TOLERANCE[role] ?? TOLERANCE.other;
+    if (actual <= 0 && g > 0) {
+      const lvl = (role === 'protein' || role === 'oil') ? 'off' : 'caution';
+      issues.push({ key, level: lvl, text: `${ing?.short || key} is missing (recipe expects ~${round(expected, expected < 5 ? 2 : 0)} g).` });
+      bump(lvl);
+    } else if (Math.abs(dev) > tol) {
+      const lvl = Math.abs(dev) > tol * 2 ? 'off' : 'caution';
+      issues.push({
+        key, level: lvl,
+        text: `${ing?.short || key}: ${round(actual, actual < 5 ? 2 : 0)} g vs ~${round(expected, expected < 5 ? 2 : 0)} g expected for this amount of food (${dev > 0 ? '+' : ''}${round(dev * 100)}%).`,
+      });
+      bump(lvl);
+    }
+  }
+  for (const [key, g] of actualMap) {
+    if (g > 0 && !recipe.items.some(([k2]) => k2 === key)) {
+      const ing = ingredient(key, settings);
+      issues.push({ key, level: 'caution', text: `${ing?.short || key} is not part of this Balance IT recipe.` });
+      bump('caution');
+    }
+  }
+  return {
+    kcal, factor: k, status, issues,
+    supplement: supplementRate(recipe, settings) * kcal,
+    macros: itemsMacros(actualItems, settings),
+  };
+}
+
+// ---- weight trend ----
+export function weightTrend(weights, days = 28) {
+  const pts = weights
+    .map(w => ({ t: new Date(w.day + 'T12:00:00').getTime(), kg: Number(w.data.kg) }))
+    .filter(p => isFinite(p.kg))
+    .sort((a, b) => a.t - b.t);
+  if (!pts.length) return null;
+  const latest = pts[pts.length - 1];
+  const cutoff = latest.t - days * 86400000;
+  const recent = pts.filter(p => p.t >= cutoff);
+  let slopePerWeek = null;
+  if (recent.length >= 2 && recent[recent.length - 1].t - recent[0].t >= 6 * 86400000) {
+    const n = recent.length;
+    const mx = recent.reduce((s, p) => s + p.t, 0) / n;
+    const my = recent.reduce((s, p) => s + p.kg, 0) / n;
+    let num = 0, den = 0;
+    for (const p of recent) { num += (p.t - mx) * (p.kg - my); den += (p.t - mx) ** 2; }
+    slopePerWeek = den > 0 ? (num / den) * 7 * 86400000 : null;
+  }
+  return {
+    latest: latest.kg, latestT: latest.t,
+    slopePerWeek,
+    pctPerWeek: slopePerWeek != null ? (slopePerWeek / latest.kg) * 100 : null,
+  };
+}
+
+// Plain-language guidance on the weight trend. Ranges follow the 2014 AAHA Weight Management
+// Guidelines (dogs: ~1-2% of body weight per week); the owners asked for a gentle pace.
+export function weightAdvice(trend, target) {
+  if (!trend) return { level: 'info', text: 'Log a weight to start tracking the trend.' };
+  if (trend.latest <= target) return { level: 'ok', text: 'At or below target weight. Ask your vet about switching to maintenance calories.' };
+  if (trend.pctPerWeek == null) return { level: 'info', text: 'Need at least a week of weigh-ins to estimate the trend. Weigh at the same time of day, about once a week.' };
+  const p = -trend.pctPerWeek; // positive = losing
+  if (p > 2) return { level: 'warn', text: `Losing ${round(p, 1)}%/week. That is faster than the 1-2%/week guideline. Consider adding a little food and check with your vet.` };
+  if (p >= 0.25) {
+    const weeks = (trend.latest - target) / (-trend.slopePerWeek);
+    return { level: 'ok', text: `Losing ${round(p, 1)}%/week: a gentle, steady pace. At this rate, ${target} kg in about ${Math.ceil(weeks)} weeks.` };
+  }
+  if (p > -0.25) return { level: 'info', text: 'Weight is roughly flat. If it stays flat for 2-3 more weeks, discuss trimming calories ~5-10% (or more walks) with your vet.' };
+  return { level: 'warn', text: `Gaining ${round(-p, 1)}%/week. Double-check portions, treats and extras, and talk to your vet if it continues.` };
+}
+
+// ---- dates ----
+export function todayStr(d = new Date()) {
+  const z = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}`;
+}
+export function addDays(dayStr, n) {
+  const d = new Date(dayStr + 'T12:00:00');
+  d.setDate(d.getDate() + n);
+  return todayStr(d);
+}

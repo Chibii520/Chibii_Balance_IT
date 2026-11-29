@@ -1,0 +1,10 @@
+# Private medical info: never publish
+setup/private-seed.sql
+Chibii/
+*.pdf
+
+# local tooling
+.claude/
+node_modules/
+.DS_Store
+Thumbs.db

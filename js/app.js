@@ -1,0 +1,1318 @@
+import { INGREDIENTS, INGREDIENT_GROUPS, TIER_LABEL, STOOL_SCORES, STOOL_OPTIONS, DEFAULT_SETTINGS } from './data.js';
+import * as C from './calc.js';
+import { initStore, store, loadSettings } from './store.js';
+
+// ---------------- helpers ----------------
+const $ = (sel, root = document) => root.querySelector(sel);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmt = (n, d = 0) => C.round(n, d).toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d });
+const gr = n => (Math.abs(n) < 10 ? fmt(n, 1) : fmt(n)); // grams display
+const num = v => { const n = parseFloat(v); return isFinite(n) ? n : 0; };
+const timeOf = iso => new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+const dayLabel = d => new Date(d + 'T12:00:00').toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
+const who = email => (email ? String(email).split('@')[0] : '');
+const uid = () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2));
+const localDT = (d = new Date()) => {
+  const z = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}T${z(d.getHours())}:${z(d.getMinutes())}`;
+};
+const ALLERGY = /blueberr/i;
+const MAIN_MEALS = ['Breakfast', 'Dinner'];
+const optLabel = (list, v) => (list.find(([k]) => k === v) || [, ''])[1];
+
+function toast(msg) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => t.classList.remove('show'), 2600);
+}
+function setSync(text) { $('#sync-status').textContent = text; }
+
+// ---------------- state ----------------
+const S = {
+  settings: { ...DEFAULT_SETTINGS },
+  user: null,
+  tab: 'today',
+  meals: [], batches: [], weights: [], health: [], recipes: [],
+  feed: null, cook: null, stool: null,
+  recipeFilter: 'All',
+  historyDay: C.todayStr(),
+  trendDays: 14,
+  charts: {},
+};
+const custom = () => S.recipes;
+const recipeById = id => C.findRecipe(id, custom());
+const plan = () => C.dailyPlan({ ...S.settings, mealsPerDay: 2 });
+const productLabel = () => C.PRODUCT_LABEL[S.settings.supplementProduct] || 'Balance IT';
+const mealsOn = day => S.meals.filter(m => m.day === day);
+const activeBatches = () => S.batches.filter(b => b.data.status === 'active');
+const servedFromBatch = id => S.meals.filter(m => m.data.batchId === id).reduce((s, m) => s + num(m.data.portion), 0);
+const stools = () => S.health.filter(h => h.data.type === 'stool' || (h.data.stool && !h.data.type));
+const ing = k => C.ingredient(k, S.settings);
+const proteinsOf = rows => [...new Set(rows.filter(([k]) => ing(k)?.role === 'protein').map(([k]) => ing(k)?.short || k))];
+const mixTitle = rows => rows.map(([k]) => ing(k)?.short || k).filter((v, i, a) => a.indexOf(v) === i).slice(0, 4).join(', ');
+
+function dayTotals(day) {
+  const t = { home: 0, kibble: 0, snack: 0, total: 0, supplement: 0, meals: 0 };
+  for (const m of mealsOn(day)) {
+    const d = m.data;
+    t.home += num(d.homeKcal); t.kibble += num(d.kibbleKcal);
+    t.snack += num(d.snackKcal) + num(d.treatKcal);
+    t.supplement += num(d.supplement);
+    if (d.mealType !== 'Snack') t.meals++;
+  }
+  t.total = t.home + t.kibble + t.snack;
+  return t;
+}
+
+// ---------------- data loading ----------------
+async function loadAll() {
+  setSync('Syncing…');
+  const from = C.addDays(C.todayStr(), -120);
+  const [settings, meals, batches, weights, health, recipes] = await Promise.all([
+    loadSettings(DEFAULT_SETTINGS),
+    store.list('meal', { from }),
+    store.list('batch'),
+    store.list('weight'),
+    store.list('health', { from }),
+    store.list('recipe'),
+  ]);
+  S.settings = { ...DEFAULT_SETTINGS, ...settings };
+  Object.assign(S, { meals, batches, weights, health });
+  S.recipes = recipes.map(r => ({ ...r.data, _rowId: r.id, custom: true }));
+  setSync(store.mode === 'local' ? 'Demo mode' : `Synced ${new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`);
+}
+
+let reloadTimer = null;
+function scheduleReload() {
+  clearTimeout(reloadTimer);
+  reloadTimer = setTimeout(async () => {
+    try {
+      await loadAll();
+      if (['today', 'trends', 'recipes'].includes(S.tab)) render();
+    } catch (e) { console.warn(e); }
+  }, 600);
+}
+
+async function save(rec, msg) {
+  try {
+    setSync('Saving…');
+    const row = await store.save(rec);
+    await loadAll();
+    if (msg) toast(msg);
+    return row;
+  } catch (e) {
+    console.error(e);
+    setSync('Save failed');
+    toast('Could not save: ' + (e.message || e));
+    throw e;
+  }
+}
+async function removeRec(id, msg) {
+  try {
+    const h = S.health.find(x => x.id === id);
+    if (h?.data.photoPath) await store.removePhoto(h.data.photoPath).catch(() => {});
+    await store.remove(id); await loadAll(); if (msg) toast(msg); render();
+  } catch (e) { toast('Could not delete: ' + (e.message || e)); }
+}
+
+// ---------------- rendering ----------------
+const VIEWS = {};
+const AFTER = {};
+function render() {
+  const navTab = S.tab === 'recipes' ? 'cook' : S.tab;
+  document.querySelectorAll('#tabbar button').forEach(b =>
+    b.setAttribute('aria-current', b.dataset.tab === navTab ? 'page' : 'false'));
+  Object.values(S.charts).forEach(c => c?.destroy?.());
+  S.charts = {};
+  $('#main').innerHTML = VIEWS[S.tab]();
+  AFTER[S.tab]?.();
+  hydratePhotos();
+}
+
+function go(tab) {
+  S.tab = tab;
+  if (location.hash !== '#' + tab) history.replaceState(null, '', '#' + tab);
+  render();
+  window.scrollTo(0, 0);
+}
+
+async function hydratePhotos() {
+  for (const img of document.querySelectorAll('img[data-photo-path]')) {
+    const url = await store.photoUrl(img.dataset.photoPath);
+    if (url) img.src = url;
+  }
+}
+
+function mealListHTML(meals, { allowDelete = true } = {}) {
+  if (!meals.length) return '<p class="muted">Nothing logged yet.</p>';
+  return `<ul class="list">${meals
+    .slice().sort((a, b) => (a.data.time || '').localeCompare(b.data.time || ''))
+    .map(m => {
+      const d = m.data;
+      const snacks = (d.snacks || []).map(s => `${esc(s.desc)} (${fmt(s.kcal)})`)
+        .concat((d.treats || []).filter(t => t.qty > 0).map(t => `${t.qty}× ${esc(t.name)}`)).join(', ');
+      return `<li>
+        <div>
+          <div><strong>${esc(d.mealType || 'Meal')}</strong> <span class="muted small">${d.time ? timeOf(d.time) : ''}${d.by ? ' · ' + esc(who(d.by)) : ''}</span></div>
+          ${d.homeKcal ? `<div class="small">${esc(d.title || d.recipeTitle || 'Home-cooked')}: ${gr(num(d.portion))} g · ${fmt(d.homeKcal)} kcal</div>
+          <div class="small">${esc(productLabel())}: <strong>${fmt(d.supplement, 2)} g</strong>${d.rateSource === 'estimate' ? ' <span class="muted">(est.)</span>' : ''}</div>` : ''}
+          ${d.kibbleCups ? `<div class="small">Kibble ${fmt(d.kibbleCups, 2)} cup (${fmt(d.kibbleKcal)} kcal)</div>` : ''}
+          ${snacks ? `<div class="small ${d.mealType === 'Snack' ? '' : 'muted'}">${snacks}</div>` : ''}
+          ${d.notes ? `<div class="small muted">${esc(d.notes)}</div>` : ''}
+        </div>
+        <div class="r">
+          <div class="num nowrap"><strong>${fmt(d.totalKcal)}</strong> <span class="muted small">kcal</span></div>
+          ${allowDelete ? `<button class="btn small danger" data-action="del" data-id="${m.id}" data-what="entry">Delete</button>` : ''}
+        </div>
+      </li>`;
+    }).join('')}</ul>`;
+}
+
+function calorieBar(t, target) {
+  const max = Math.max(target, t.total) || 1;
+  const pct = v => (v / max * 100).toFixed(1) + '%';
+  return `
+    <div class="bar" role="img" aria-label="${fmt(t.total)} of ${fmt(target)} kcal">
+      <span style="width:${pct(t.home)};background:var(--home)"></span>
+      <span style="width:${pct(t.kibble)};background:var(--kibble)"></span>
+      <span style="width:${pct(t.snack)};background:var(--treat)"></span>
+    </div>
+    <div class="legend">
+      <span><i class="dot" style="background:var(--home)"></i>Home-cooked ${fmt(t.home)}</span>
+      <span><i class="dot" style="background:var(--kibble)"></i>Kibble ${fmt(t.kibble)}</span>
+      <span><i class="dot" style="background:var(--treat)"></i>Snacks ${fmt(t.snack)}</span>
+    </div>`;
+}
+
+// ---------------- ingredient mix editor (shared by Feed + Cook) ----------------
+function ingredientOptions(selected) {
+  const all = { ...INGREDIENTS, ...(S.settings.customIngredients || {}) };
+  return `<option value="">Choose…</option>` + INGREDIENT_GROUPS.map(([role, label]) => {
+    const opts = Object.entries(all).filter(([, v]) => (v.role || 'other') === role);
+    if (!opts.length) return '';
+    return `<optgroup label="${label}">${opts.map(([k, v]) => `<option value="${esc(k)}" ${k === selected ? 'selected' : ''}>${esc(v.short || v.name)}</option>`).join('')}</optgroup>`;
+  }).join('');
+}
+
+function recipeOptions(selected, placeholder) {
+  const groups = {};
+  for (const r of C.allRecipes(custom())) (groups[r.protein] ||= []).push(r);
+  return (placeholder ? `<option value="">${esc(placeholder)}</option>` : '') + Object.entries(groups).map(([g, rs]) => `<optgroup label="${esc(g)}">${rs.map(r =>
+    `<option value="${esc(r.id)}" ${r.id === selected ? 'selected' : ''}>${esc(r.title)}${r.tier === 'occasional' ? ' (occasional)' : ''}</option>`).join('')}</optgroup>`).join('');
+}
+
+function mixEditorHTML(scope, draft, targetKcal) {
+  return `
+    <div class="field"><label for="${scope}-tpl">Quick-add a Balance IT recipe (optional)</label>
+      <select id="${scope}-tpl" data-action-change="mix-template" data-scope="${scope}">${recipeOptions('', 'Start from a recipe…')}</select>
+      <p class="small muted">Fills in amounts for ${fmt(targetKcal)} kcal. Then change, add or remove anything to match what you actually cooked.</p>
+    </div>
+    <div class="mix-rows">
+      ${draft.items.map((it, i) => {
+        const info = ing(it.key);
+        return `<div class="mix-row">
+          <select data-action-change="mix-key" data-scope="${scope}" data-idx="${i}" aria-label="Ingredient ${i + 1}">${ingredientOptions(it.key)}</select>
+          <input type="number" inputmode="decimal" step="any" min="0" value="${esc(it.grams)}" data-live="mix" data-scope="${scope}" data-idx="${i}" aria-label="${esc(info?.short || 'ingredient')} grams" placeholder="g">
+          <button class="icon-btn" data-action="mix-del" data-scope="${scope}" data-idx="${i}" aria-label="Remove">✕</button>
+          ${info?.tip ? `<div class="hint">${esc(info.tip)}${info.gramsPerSoftgel && num(it.grams) ? ` (~${fmt(num(it.grams) / info.gramsPerSoftgel, 2)} softgel)` : ''}</div>` : ''}
+        </div>`;
+      }).join('')}
+    </div>
+    <div class="btn-row"><button class="btn small" data-action="mix-add" data-scope="${scope}">+ Add ingredient</button></div>
+    <p class="small muted">Weigh everything <strong>after cooking</strong>.</p>`;
+}
+
+function mixStatusHTML(e, scope) {
+  if (!e || e.kcal <= 0) return '<div class="alert info">Add ingredients and cooked grams to see the Balance IT amount.</div>';
+  const proteins = proteinsOf(e.rows).join(' + ') || 'no protein';
+  let head;
+  if (e.rateSource === 'verified') head = `Matches the Balance IT recipe "${esc(e.template.title)}", so this is Balance IT's exact amount.`;
+  else head = `Custom mix: estimated from Balance IT's rate for ${esc(proteins)} (${fmt(e.rate * 100, 2)} g per 100 kcal).`;
+  const level = e.status === 'ok' ? (e.rateSource === 'verified' ? 'ok' : 'info') : e.status;
+  const oilBtn = e.checks.some(c => /linoleic/i.test(c.text)) && e.suggestOil > 0.2
+    ? `<div class="btn-row"><button class="btn small" data-action="mix-add-oil" data-scope="${scope}" data-g="${C.round(e.suggestOil, 1)}">Add ${fmt(e.suggestOil, 1)} g corn oil</button></div>` : '';
+  return `<div class="alert ${level}"><strong>${head}</strong>
+    ${e.checks.length ? `<ul>${e.checks.map(c => `<li>${esc(c.text)}</li>`).join('')}</ul>` : '<div class="small">Protein, fat and essential fatty acid checks passed.</div>'}
+    ${oilBtn}</div>
+    <p class="small muted">Calories: protein ${fmt(e.pct.p)}% · fat ${fmt(e.pct.f)}% · carb ${fmt(e.pct.c)}% · linoleic acid ${fmt(e.la1000, 1)} g/1000 kcal</p>`;
+}
+
+function newMixItems(recipe, kcal) {
+  return C.scaleRecipe(recipe, kcal, S.settings).items.map(i => ({ key: i.key, grams: C.round(i.grams, i.grams < 5 ? 2 : 0) }));
+}
+const evalDraft = d => C.evaluateMix(d.items, S.settings, { templateId: d.templateId, customRecipes: custom() });
+
+// ---------- stool assessment ----------
+function mealsBefore(iso, hours = 36) {
+  const t = new Date(iso).getTime();
+  return S.meals.filter(m => {
+    const mt = new Date(m.data.time || m.day + 'T12:00:00').getTime();
+    return mt <= t && mt >= t - hours * 3600000;
+  });
+}
+function dietSummary(iso) {
+  const ms = mealsBefore(iso);
+  const prot = new Set(), snacks = [];
+  for (const m of ms) {
+    (m.data.proteins || []).forEach(p => prot.add(p));
+    (m.data.snacks || []).forEach(s => snacks.push(s.desc));
+  }
+  return { proteins: [...prot], snacks, kibble: ms.some(m => num(m.data.kibbleCups) > 0) };
+}
+
+function stoolFlags(h) {
+  const d = h.data, out = [];
+  const add = (level, text) => out.push({ level, text });
+  const score = num(d.score ?? d.stool);
+  if (d.color === 'black') add('bad', 'Black, tarry stool can mean bleeding higher in the gut. Call the vet today.');
+  if (d.blood === 'lots') add('bad', 'A lot of fresh blood: call the vet today.');
+  if (d.effort === 'nothing') add('warn', 'Straining with little or nothing coming out: call the vet if it continues today.');
+  if ((d.extras || []).includes('worms')) add('warn', 'Possible worms or tapeworm segments: call the vet and bring a fresh sample.');
+  if (score >= 6) add('warn', 'Diarrhea. Call the vet if it lasts beyond 24–48 h, or right away with vomiting, lethargy, not eating, or blood.');
+  else if (score === 5) add('caution', 'Soft/mushy. Watch the next few stools and what he ate in the last day.');
+  if (score === 1) add('caution', 'Very hard. Check he is drinking enough.');
+  if (d.blood === 'streaks' || d.mucus === 'lots') add('caution', 'Mucus or a few streaks of red usually come from an irritated large bowel. Given his history, call the vet if it repeats or lasts more than a day.');
+  if (d.color === 'gray') add('caution', 'Gray/greasy stool can mean fat isn\'t being digested well. Mention it to the vet if it repeats.');
+  if (d.color === 'yellow') add('caution', 'Yellow/orange stool often goes with fast transit (diarrhea). Mention it to the vet if it repeats.');
+  // patterns
+  const t = new Date(d.time || h.day + 'T12:00:00').getTime();
+  const near = stools().filter(o => o.id !== h.id && Math.abs(new Date(o.data.time || o.day + 'T12:00:00').getTime() - t) <= 36 * 3600000);
+  if (score >= 5 && near.some(o => num(o.data.score ?? o.data.stool) >= 5)) add('warn', 'Loose stools more than once in a day and a half. If it continues, call the vet.');
+  const vomit = S.health.some(o => o.data.vomit && Math.abs(new Date(o.data.time || o.day + 'T12:00:00').getTime() - t) <= 48 * 3600000);
+  if (score >= 5 && vomit) add('bad', 'Loose stool plus vomiting: call the vet.');
+  return out;
+}
+
+function healthAlerts() {
+  const since = Date.now() - 48 * 3600000;
+  const recent = stools().filter(h => new Date(h.data.time || h.day + 'T12:00:00').getTime() >= since);
+  const flags = new Map();
+  for (const h of recent) for (const f of stoolFlags(h)) if (f.level !== 'caution') flags.set(f.text, f.level);
+  const vom = S.health.filter(h => h.data.vomit && new Date(h.data.time || h.day + 'T12:00:00').getTime() >= since);
+  if (vom.length) flags.set('Vomiting logged in the last 2 days. Contact the vet if it repeats or he stops eating.', 'warn');
+  return [...flags].map(([t, l]) => `<div class="alert ${l}">${esc(t)}</div>`).join('');
+}
+
+// ---------- TODAY ----------
+VIEWS.today = () => {
+  const s = S.settings, p = plan(), today = C.todayStr();
+  const t = dayTotals(today);
+  const left = s.dailyKcalTarget - t.total;
+  const batches = activeBatches();
+  const todays = mealsOn(today);
+  const done = m => todays.some(x => x.data.mealType === m);
+  const lastStool = stools().find(h => h.day === today);
+  const lastW = S.weights[0];
+  return `
+  ${healthAlerts()}
+  <section class="card">
+    <div class="card-head"><h2>${esc(s.petName)} · ${dayLabel(today)}</h2></div>
+    <div class="grid3">
+      <div class="stat big hl"><div class="v">${fmt(t.total)}</div><div class="l">kcal eaten</div></div>
+      <div class="stat big"><div class="v">${fmt(Math.abs(left))}</div><div class="l">${left >= 0 ? 'kcal left' : 'kcal over'} of ${fmt(s.dailyKcalTarget)}</div></div>
+      <div class="stat big"><div class="v">${fmt(t.supplement, 1)}<small>g</small></div><div class="l">${esc(productLabel())}</div></div>
+    </div>
+    ${calorieBar(t, s.dailyKcalTarget)}
+    <div class="btn-row">
+      ${['Breakfast', 'Dinner', 'Snack'].map(m => `<button class="btn ${m !== 'Snack' && !done(m) ? 'primary' : ''}" data-action="start-meal" data-v="${m}" style="flex:1">${m !== 'Snack' && done(m) ? '✓ ' : '+ '}${m}</button>`).join('')}
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-head"><h3>Each meal (breakfast & dinner)</h3><a href="#settings" class="small">Change</a></div>
+    <div class="grid3">
+      <div class="stat"><div class="v">${fmt(p.perMeal.home)}</div><div class="l">kcal home-cooked</div></div>
+      <div class="stat"><div class="v">${fmt(p.perMeal.kibbleCups, 2)}</div><div class="l">cup kibble (${fmt(p.perMeal.kibble)} kcal)</div></div>
+      <div class="stat"><div class="v">${fmt(s.treatKcalAllowance - t.snack)}</div><div class="l">snack kcal left today</div></div>
+    </div>
+    ${batches.length ? batches.map(b => {
+      const d = b.data, rem = num(d.mixGrams) - servedFromBatch(b.id);
+      const portion = p.perMeal.home / d.kcalPerGram;
+      return `<div class="alert info"><strong>${esc(d.title || d.recipeTitle)}</strong>: serve <strong>${gr(portion)} g</strong> + <strong>${fmt(d.rate * p.perMeal.home, 2)} g ${esc(productLabel())}</strong> per meal · ${gr(Math.max(0, rem))} g left (~${fmt(Math.max(0, rem) / portion, 1)} meals)</div>`;
+    }).join('') : `<div class="alert info">No batch cooked. <a href="#cook">Cook a batch</a> to get per-meal portions, or weigh ingredients when you log a meal.</div>`}
+  </section>
+
+  <section class="card">
+    <div class="card-head"><h3>Today's log</h3></div>
+    ${mealListHTML(todays)}
+  </section>
+
+  <section class="card">
+    <div class="card-head"><h3>Health</h3><a href="#health" class="small">History</a></div>
+    <p class="small">${lastStool ? `Last stool today: <strong>${esc(stoolSummary(lastStool))}</strong>` : 'No stool logged today.'}</p>
+    <div class="btn-row"><button class="btn primary" data-action="go" data-tab="health">Log stool / symptoms</button></div>
+    <p class="small muted" style="margin-top:.6rem">Weight: ${lastW ? `<strong>${fmt(lastW.data.kg, 2)} kg</strong> on ${dayLabel(lastW.day)}` : 'not logged yet'} · <a href="#trends">add</a></p>
+  </section>`;
+};
+
+function stoolSummary(h) {
+  const d = h.data, score = d.score ?? d.stool;
+  const parts = [score ? `score ${score} (${(STOOL_SCORES.find(s => s[0] === Number(score)) || [, ''])[1]})` : 'score not sure'];
+  if (d.color && d.color !== 'brown') parts.push(optLabel(STOOL_OPTIONS.color, d.color).toLowerCase());
+  if (d.mucus && d.mucus !== 'none') parts.push('mucus');
+  if (d.blood && d.blood !== 'none') parts.push('blood');
+  return parts.join(', ');
+}
+
+// ---------- FEED ----------
+function initFeed(mealType) {
+  const p = plan();
+  const hour = new Date().getHours();
+  const batch = activeBatches()[0];
+  const logged = m => mealsOn(C.todayStr()).some(x => x.data.mealType === m);
+  const nextMeal = !logged('Breakfast') && hour < 15 ? 'Breakfast' : (!logged('Dinner') ? 'Dinner' : 'Snack');
+  S.feed = {
+    mealType: mealType || nextMeal,
+    time: localDT(),
+    source: batch ? 'batch' : 'mix',
+    batchId: batch?.id || '',
+    portion: batch ? C.round(p.perMeal.home / batch.data.kcalPerGram) : '',
+    items: [{ key: '', grams: '' }],
+    templateId: null,
+    kibbleCups: C.round(p.perMeal.kibbleCups, 2),
+    snacks: [{ desc: '', kcal: '' }],
+    notes: '',
+  };
+}
+
+function feedCalc() {
+  const f = S.feed, s = S.settings;
+  if (f.mealType === 'Snack') {
+    const snacks = f.snacks.filter(x => x.desc.trim() || num(x.kcal) > 0).map(x => ({ desc: x.desc.trim() || 'Snack', kcal: num(x.kcal) }));
+    const snackKcal = snacks.reduce((a, x) => a + x.kcal, 0);
+    return { snack: true, snacks, snackKcal, total: snackKcal, home: 0, supp: 0, kibbleKcal: 0 };
+  }
+  let home = 0, supp = 0, e = null, batch = null, portion = 0, title = '', proteins = [], rateSource = null, status = 'ok';
+  if (f.source === 'batch') {
+    batch = S.batches.find(b => b.id === f.batchId);
+    if (batch) {
+      portion = num(f.portion);
+      home = portion * batch.data.kcalPerGram;
+      supp = home * batch.data.rate;
+      title = batch.data.title || batch.data.recipeTitle;
+      proteins = batch.data.proteins || proteinsOf(batch.data.items || []);
+      rateSource = batch.data.rateSource || 'verified';
+      status = batch.data.evalStatus || 'ok';
+    }
+  } else {
+    e = evalDraft(f);
+    home = e.kcal; supp = e.supplement;
+    portion = e.rows.reduce((a, [, g]) => a + g, 0);
+    title = e.rateSource === 'verified' ? e.template.title : 'Custom: ' + mixTitle(e.rows);
+    proteins = proteinsOf(e.rows);
+    rateSource = e.rateSource; status = e.status;
+  }
+  const kibbleKcal = num(f.kibbleCups) * s.kibbleKcalPerCup;
+  return { snack: false, home, supp, e, batch, portion, title, proteins, rateSource, status, kibbleKcal, total: home + kibbleKcal };
+}
+
+function feedCalcHTML() {
+  const f = S.feed, s = S.settings, c = feedCalc(), p = plan();
+  const day = (f.time || '').slice(0, 10) || C.todayStr();
+  const before = dayTotals(day);
+  const after = before.total + c.total;
+  if (c.snack) {
+    const allergy = c.snacks.some(x => ALLERGY.test(x.desc)) ? '<div class="alert bad">Contains blueberry: Chibii is allergic to blueberries.</div>' : '';
+    const snackLeft = s.treatKcalAllowance - before.snack - c.snackKcal;
+    return `${allergy}
+      <table><tr><th>Snack total</th><th class="r">${fmt(c.snackKcal)} kcal</th></tr></table>
+      <p class="small muted" style="margin-top:.5rem">Snack budget left today: <strong>${fmt(snackLeft)}</strong> of ${fmt(s.treatKcalAllowance)} kcal · Day total after this: <strong>${fmt(after)}</strong> of ${fmt(s.dailyKcalTarget)} kcal</p>
+      ${snackLeft < 0 ? '<div class="alert warn">Over the snack budget. Consider trimming the next meal a little.</div>' : ''}`;
+  }
+  let statusHTML = '';
+  if (f.source === 'mix') statusHTML = mixStatusHTML(c.e, 'feed');
+  else if (c.batch) {
+    const rem = num(c.batch.data.mixGrams) - servedFromBatch(c.batch.id);
+    statusHTML = `<div class="alert ${c.rateSource === 'verified' ? 'ok' : 'info'} small">${c.rateSource === 'verified' ? 'Batch matches a Balance IT recipe.' : 'Batch is a custom mix (estimated amount).'}${c.status !== 'ok' ? ' It was saved with warnings.' : ''}</div>`;
+    if (c.portion > rem + 1) statusHTML += `<div class="alert warn">Only about ${gr(Math.max(0, rem))} g of this batch should be left.</div>`;
+  }
+  return `
+    ${statusHTML}
+    <div class="supp"><div><div class="l">Add ${esc(productLabel())}${c.rateSource === 'estimate' ? ' (estimate)' : ''}</div><div class="small">mix in after warming</div></div><div class="v">${fmt(c.supp, 2)} g</div></div>
+    <table>
+      <tr><td>Home-cooked ${c.portion ? `(${gr(c.portion)} g)` : ''}</td><td class="r">${fmt(c.home)} kcal</td><td class="r muted small">target ${fmt(p.perMeal.home)}</td></tr>
+      <tr><td>Kibble (${fmt(num(f.kibbleCups), 2)} cup)</td><td class="r">${fmt(c.kibbleKcal)} kcal</td><td class="r muted small">target ${fmt(p.perMeal.kibble)}</td></tr>
+      <tr><th>This meal</th><th class="r">${fmt(c.total)} kcal</th><th></th></tr>
+    </table>
+    <p class="small muted" style="margin-top:.5rem">Day total after this meal: <strong>${fmt(after)}</strong> of ${fmt(s.dailyKcalTarget)} kcal${c.home > 0 && c.total > 0 ? ` · home-cooked share ${fmt(c.home / c.total * 100)}%` : ''}</p>`;
+}
+
+VIEWS.feed = () => {
+  if (!S.feed) initFeed();
+  const f = S.feed, s = S.settings, p = plan();
+  const batches = activeBatches();
+  if (f.source === 'batch' && batches.length && !batches.some(b => b.id === f.batchId)) {
+    f.batchId = batches[0].id;
+    f.portion = C.round(p.perMeal.home / batches[0].data.kcalPerGram);
+  }
+  const batch = S.batches.find(b => b.id === f.batchId);
+  const head = `
+  <section class="card">
+    <div class="card-head"><h2>Log</h2><button class="btn small" data-action="feed-reset">Reset</button></div>
+    <div class="seg" style="margin-bottom:.75rem">${['Breakfast', 'Dinner', 'Snack'].map(m => `<button data-action="feed-meal" data-v="${m}" aria-pressed="${f.mealType === m}">${m}</button>`).join('')}</div>
+    <div class="field"><label for="f-time">When</label><input id="f-time" type="datetime-local" name="time" value="${esc(f.time)}" data-live="feed"></div>
+  </section>`;
+
+  if (f.mealType === 'Snack') {
+    return `${head}
+    <section class="card">
+      <h3>Snacks & extras</h3>
+      ${(s.treats || []).length ? `<label>Quick add</label><div class="seg" style="margin-bottom:.75rem">${s.treats.map((t, i) => `<button data-action="snack-pick" data-i="${i}">+ ${esc(t.name)} <span class="muted">${fmt(t.kcal)}</span></button>`).join('')}</div>` : ''}
+      ${f.snacks.map((x, i) => `<div class="snack-row">
+        <input name="desc" value="${esc(x.desc)}" placeholder="What (e.g. 2 dental chews, piece of apple)" data-live="snack" data-idx="${i}" aria-label="Snack description">
+        <div class="inline"><input name="kcal" type="number" inputmode="decimal" step="any" min="0" value="${esc(x.kcal)}" placeholder="est. kcal" data-live="snack" data-idx="${i}" aria-label="Estimated kcal"><span class="unit">kcal</span></div>
+        <button class="icon-btn" data-action="snack-del" data-idx="${i}" aria-label="Remove">✕</button>
+      </div>`).join('')}
+      <div class="btn-row"><button class="btn small" data-action="snack-add">+ Add another</button></div>
+      <p class="small muted">Not sure of calories? Check the pack (kcal per piece). As a rough guide, a 1 cm cube of cooked chicken is ~2 kcal and a slice of apple ~5 kcal.</p>
+      <div class="field"><label for="f-notes">Notes</label><input id="f-notes" name="notes" value="${esc(f.notes)}" data-live="feed" placeholder="optional"></div>
+    </section>
+    <section class="card" id="feed-calc">${feedCalcHTML()}</section>
+    <button class="btn primary block" data-action="feed-save">Save snack</button>`;
+  }
+
+  return `${head}
+  <section class="card">
+    <h3>Home-cooked + Balance IT</h3>
+    <div class="seg" style="margin-bottom:.75rem">
+      <button data-action="feed-source" data-v="batch" aria-pressed="${f.source === 'batch'}">From a cooked batch</button>
+      <button data-action="feed-source" data-v="mix" aria-pressed="${f.source === 'mix'}">Weigh ingredients</button>
+    </div>
+    ${f.source === 'batch' ? (batches.length ? `
+      <div class="field"><label for="f-batch">Batch</label>
+        <select id="f-batch" data-action-change="feed-batch">${batches.map(b => `<option value="${b.id}" ${b.id === f.batchId ? 'selected' : ''}>${esc(b.data.title || b.data.recipeTitle)} · ${dayLabel(b.day)}</option>`).join('')}</select>
+      </div>
+      ${batch ? `<div class="field"><label for="f-portion">Portion of batch (g)</label>
+        <div class="inline"><input id="f-portion" type="number" inputmode="decimal" name="portion" value="${esc(f.portion)}" data-live="feed"><span class="unit">suggested ${gr(p.perMeal.home / batch.data.kcalPerGram)} g</span></div></div>` : ''}
+    ` : `<div class="alert info">No active batch. <a href="#cook">Cook a batch</a>, or switch to "Weigh ingredients".</div>`)
+    : mixEditorHTML('feed', f, p.perMeal.home)}
+  </section>
+
+  <section class="card">
+    <h3>Kibble</h3>
+    <div class="field"><label for="f-kib">${esc(s.kibbleName)}</label>
+      <div class="inline"><input id="f-kib" type="number" inputmode="decimal" step="0.05" name="kibbleCups" value="${esc(f.kibbleCups)}" data-live="feed"><span class="unit">cups · suggested ${fmt(p.perMeal.kibbleCups, 2)}</span></div>
+    </div>
+    <div class="field"><label for="f-notes">Notes</label><input id="f-notes" name="notes" value="${esc(f.notes)}" data-live="feed" placeholder="optional"></div>
+    <p class="small muted">Treats and extras go under <a href="#" data-action="feed-meal" data-v="Snack">Snack</a>.</p>
+  </section>
+
+  <section class="card" id="feed-calc">${feedCalcHTML()}</section>
+  <button class="btn primary block" data-action="feed-save">Save ${esc(f.mealType.toLowerCase())}</button>`;
+};
+
+// ---------- COOK ----------
+function initCook(recipeId, days) {
+  const d = days || S.cook?.days || 2;
+  const recipe = recipeId ? recipeById(recipeId) : null;
+  S.cook = {
+    days: d,
+    items: recipe ? newMixItems(recipe, plan().home * d) : [{ key: '', grams: '' }],
+    templateId: recipe?.id || null,
+    mixWeight: '', notes: '',
+  };
+}
+
+function cookCalc() {
+  const k = S.cook, p = plan();
+  const e = evalDraft(k);
+  const sumGrams = e.rows.reduce((a, [, g]) => a + g, 0);
+  const mixGrams = num(k.mixWeight) || sumGrams;
+  const kcalPerGram = mixGrams > 0 ? e.kcal / mixGrams : 0;
+  return { e, sumGrams, mixGrams, kcalPerGram, meals: e.kcal / p.perMeal.home, portion: kcalPerGram ? p.perMeal.home / kcalPerGram : 0 };
+}
+
+function cookCalcHTML() {
+  const c = cookCalc(), p = plan(), e = c.e;
+  if (e.kcal <= 0) return mixStatusHTML(e, 'cook');
+  return `
+    ${mixStatusHTML(e, 'cook')}
+    <div class="grid2">
+      <div class="stat"><div class="v">${fmt(e.kcal)}</div><div class="l">kcal in batch</div></div>
+      <div class="stat"><div class="v">${fmt(c.meals, 1)}</div><div class="l">meals at ${fmt(p.perMeal.home)} kcal</div></div>
+      <div class="stat hl"><div class="v">${gr(c.portion)} g</div><div class="l">batch per meal</div></div>
+      <div class="stat hl"><div class="v">${fmt(e.rate * p.perMeal.home, 2)} g</div><div class="l">${esc(productLabel())} per meal${e.rateSource === 'estimate' ? ' (est.)' : ''}</div></div>
+    </div>
+    <p class="small muted" style="margin-top:.5rem">Batch: ${gr(c.mixGrams)} g · ${fmt(c.kcalPerGram * 100)} kcal per 100 g · ${esc(productLabel())} for the whole batch ${fmt(e.supplement, 2)} g (add per meal, not to the batch).</p>`;
+}
+
+VIEWS.cook = () => {
+  if (!S.cook) initCook();
+  const k = S.cook, p = plan();
+  const batches = activeBatches();
+  return `
+  ${batches.length ? `<section class="card"><div class="card-head"><h2>Active batches</h2></div>
+    <ul class="list">${batches.map(b => {
+      const d = b.data, served = servedFromBatch(b.id), rem = num(d.mixGrams) - served;
+      return `<li><div><strong>${esc(d.title || d.recipeTitle)}</strong> <span class="muted small">${dayLabel(b.day)}${d.by ? ' · ' + esc(who(d.by)) : ''}</span>
+        <div class="small">${gr(Math.max(0, rem))} g left of ${gr(d.mixGrams)} g · ${fmt(d.kcalPerGram * 100)} kcal/100 g · ${fmt(d.rate * d.kcalPerGram * 100, 2)} g ${esc(productLabel())} per 100 g${d.rateSource === 'estimate' ? ' (est.)' : ''}</div>
+        ${d.evalStatus && d.evalStatus !== 'ok' ? `<div class="small" style="color:var(--warn)">Saved with warnings</div>` : ''}</div>
+        <div class="btn-row" style="margin:0"><button class="btn small" data-action="batch-done" data-id="${b.id}">Finished</button><button class="btn small danger" data-action="del" data-id="${b.id}" data-what="batch">Delete</button></div></li>`;
+    }).join('')}</ul></section>` : ''}
+
+  <section class="card">
+    <div class="card-head"><h2>Cook a batch</h2><button class="btn small" data-action="cook-reset">Clear</button></div>
+    <div class="field"><label>How many days of home-cooked food? (${fmt(p.home)} kcal/day)</label>
+      <div class="seg">${[1, 2, 3, 4, 5, 7].map(d => `<button data-action="cook-days" data-v="${d}" aria-pressed="${k.days === d}">${d} day${d > 1 ? 's' : ''}</button>`).join('')}</div>
+    </div>
+    ${mixEditorHTML('cook', k, p.home * k.days)}
+    <div class="field" style="margin-top:.5rem"><label for="c-mix">Optional: weight of the whole mixed batch (g)</label>
+      <input id="c-mix" type="number" inputmode="decimal" name="mixWeight" value="${esc(k.mixWeight)}" data-live="cook" placeholder="defaults to the sum of the ingredients">
+    </div>
+    <p class="small"><a href="#recipes">Browse all Balance IT recipes →</a></p>
+  </section>
+
+  <section class="card" id="cook-calc">${cookCalcHTML()}</section>
+
+  <section class="card soft">
+    <h3>How to cook</h3>
+    <ol class="small" style="padding-left:1.1rem;margin:.25rem 0">
+      <li>Boil/simmer the protein (no seasoning) to 74 °C / 165 °F inside. Discard cooking fat and drippings.</li>
+      <li>Cook rice/starch in plain water. Boil or steam veggies soft and chop small.</li>
+      <li>Weigh each item cooked, enter the grams above, then mix everything with the measured oil.</li>
+      <li>Fridge up to 3 days; freeze the rest in meal portions.</li>
+      <li><strong>Don't</strong> add ${esc(productLabel())} to the batch. ${S.settings.supplementProduct === 'canine' ? 'Balance IT Canine must not be heated.' : ''} Add it to each bowl after warming.</li>
+    </ol>
+  </section>
+  <button class="btn primary block" data-action="cook-save">Save batch</button>`;
+};
+
+// ---------- RECIPES ----------
+VIEWS.recipes = () => {
+  const s = S.settings, p = plan();
+  const all = C.allRecipes(custom());
+  const proteins = ['All', ...new Set(all.map(r => r.protein))];
+  const list = all.filter(r => S.recipeFilter === 'All' || r.protein === S.recipeFilter);
+  return `
+  <section class="card soft">
+    <div class="card-head"><h2>Balance IT recipes</h2><a href="#cook" class="small">← Cook</a></div>
+    <p class="small">Generated with the <a href="https://balance.it/recipes" target="_blank" rel="noopener">Balance IT recipe builder</a> (founded by a board-certified veterinary nutritionist) for a 31 kg, 8-year-old neutered male, <em>AAFCO Dog Maintenance</em>, on 29 Nov 2026. Use them as quick-add starting points; the supplement amount is exact when you follow one, and estimated when you change the mix. Balance IT recommends rebuilding recipes every few months.</p>
+    <p class="small muted">Salmon-only recipes failed Balance IT's check (too much vitamin D), so salmon is mixed with chicken.</p>
+  </section>
+  <div class="seg" style="margin-bottom:1rem">${proteins.map(pr => `<button data-action="recipe-filter" data-v="${esc(pr)}" aria-pressed="${S.recipeFilter === pr}">${esc(pr)}</button>`).join('')}</div>
+  ${list.map(r => {
+    const day = C.scaleRecipe(r, p.home, s);
+    const meal = C.scaleRecipe(r, p.perMeal.home, s);
+    const oil = r.items.filter(([k]) => ['oil', 'fishoil'].includes(ing(k)?.role)).reduce((a, [, g]) => a + g, 0);
+    return `<section class="card">
+      <div class="card-head"><h3>${esc(r.title)}</h3><span class="badge ${esc(r.tier)}">${esc(TIER_LABEL[r.tier] || r.tier)}</span></div>
+      <p class="small muted">${r.macroPct ? `Protein ${r.macroPct.p}% · Fat ${r.macroPct.f}% · Carb ${r.macroPct.c}% of calories · ` : ''}added oil ${gr(oil * day.factor)} g/day</p>
+      ${r.note ? `<p class="small">${esc(r.note)}</p>` : ''}
+      <div class="table-wrap"><table>
+        <tr><th>Cooked ingredient</th><th class="r">per day</th><th class="r">per meal</th></tr>
+        ${day.items.map((i, idx) => `<tr><td>${esc(ing(i.key)?.short || i.key)}</td><td class="r">${gr(i.grams)} g</td><td class="r">${gr(meal.items[idx].grams)} g</td></tr>`).join('')}
+        <tr><th>${esc(productLabel())}</th><th class="r">${fmt(day.supplement, 2)} g</th><th class="r">${fmt(meal.supplement, 2)} g</th></tr>
+      </table></div>
+      <div class="btn-row">
+        <button class="btn small primary" data-action="cook-this" data-id="${esc(r.id)}">Cook this</button>
+        ${r.balanceItId ? `<a class="btn small" href="https://balance.it/recipe/${encodeURIComponent(r.balanceItId)}" target="_blank" rel="noopener">Balance IT source</a>` : ''}
+        ${r.custom ? `<button class="btn small danger" data-action="del" data-id="${r._rowId}" data-what="recipe">Delete</button>` : ''}
+      </div>
+    </section>`;
+  }).join('')}
+  ${customRecipeForm()}`;
+};
+
+function customRecipeForm() {
+  return `<details class="card"><summary>Save a verified recipe from Balance IT</summary>
+    <p class="small muted">If you build a specific mix at balance.it (Adult Dog, current weight, neutered male), copy its cooked gram amounts and Balance IT Canine grams here. Meals that follow it then use Balance IT's exact amount instead of an estimate.</p>
+    <form id="custom-recipe">
+      <div class="grid2">
+        <div class="field"><label>Name</label><input name="title" required placeholder="e.g. Chicken, zucchini & rice"></div>
+        <div class="field"><label>Main protein</label><input name="protein" required placeholder="Chicken"></div>
+        <div class="field"><label>Balance IT recipe number</label><input name="balanceItId" inputmode="numeric" placeholder="e.g. 15274656"></div>
+        <div class="field"><label>Balance IT Canine (g) in the recipe</label><input name="bic" type="number" step="any" required></div>
+        <div class="field"><label>Frequency</label><select name="tier"><option value="core">Everyday</option><option value="variety">Rotation</option><option value="occasional">Occasional</option></select></div>
+      </div>
+      ${Array.from({ length: 8 }, (_, i) => `<div class="grid2"><div class="field"><label>Ingredient ${i + 1}</label><select name="ing${i}">${ingredientOptions('')}</select></div><div class="field"><label>Cooked grams</label><input name="g${i}" type="number" step="any"></div></div>`).join('')}
+      <div class="field"><label>Notes</label><input name="note"></div>
+      <button class="btn primary" type="submit">Save recipe</button>
+    </form></details>`;
+}
+
+// ---------- HEALTH (stool + symptoms) ----------
+function initStool() {
+  S.stool = { time: localDT(), score: null, color: 'brown', mucus: 'none', blood: 'none', effort: 'normal', extras: [], notes: '', file: null, preview: '' };
+}
+
+function stoolEntryHTML(h) {
+  const d = h.data;
+  const flags = stoolFlags(h);
+  const diet = dietSummary(d.time || h.day + 'T12:00:00');
+  const detail = [];
+  if (d.color && d.color !== 'brown') detail.push(optLabel(STOOL_OPTIONS.color, d.color));
+  if (d.mucus && d.mucus !== 'none') detail.push('mucus: ' + optLabel(STOOL_OPTIONS.mucus, d.mucus).toLowerCase());
+  if (d.blood && d.blood !== 'none') detail.push('blood: ' + optLabel(STOOL_OPTIONS.blood, d.blood).toLowerCase());
+  if (d.effort && d.effort !== 'normal') detail.push(optLabel(STOOL_OPTIONS.effort, d.effort).toLowerCase());
+  (d.extras || []).forEach(x => detail.push(optLabel(STOOL_OPTIONS.extras, x).toLowerCase()));
+  const img = d.photoData ? `<img class="thumb" src="${esc(d.photoData)}" alt="stool photo">`
+    : d.photoPath ? `<img class="thumb" data-photo-path="${esc(d.photoPath)}" alt="stool photo">` : '';
+  const score = d.score ?? d.stool;
+  return `<li>
+    <div style="flex:1">
+      <div><strong>${score ? `Score ${score}` : 'Score: not sure'}</strong> <span class="muted small">${dayLabel(h.day)}${d.time ? ' ' + timeOf(d.time) : ''}${d.by ? ' · ' + esc(who(d.by)) : ''}</span></div>
+      ${detail.length ? `<div class="small">${esc(detail.join(' · '))}</div>` : ''}
+      ${d.notes ? `<div class="small muted">${esc(d.notes)}</div>` : ''}
+      <div class="small muted">Ate in prior 36 h: ${diet.proteins.length ? esc(diet.proteins.join(', ')) : 'no meals logged'}${diet.snacks.length ? ' · snacks: ' + esc(diet.snacks.join(', ')) : ''}</div>
+      ${flags.map(f => `<div class="alert ${f.level} small">${esc(f.text)}</div>`).join('')}
+    </div>
+    <div class="r">${img}<button class="btn small danger" data-action="del" data-id="${h.id}" data-what="stool entry">Delete</button></div>
+  </li>`;
+}
+
+function stoolPatternsHTML() {
+  const since = C.addDays(C.todayStr(), -60);
+  const list = stools().filter(h => h.day >= since && num(h.data.score ?? h.data.stool) > 0);
+  if (!list.length) return '<p class="small muted">Patterns appear here after a few logged stools.</p>';
+  const last7 = list.filter(h => h.day >= C.addDays(C.todayStr(), -6));
+  const avg = a => a.reduce((x, h) => x + num(h.data.score ?? h.data.stool), 0) / a.length;
+  const good = list.filter(h => { const s = num(h.data.score ?? h.data.stool); return s >= 2 && s <= 3; }).length;
+  const byProt = {};
+  for (const h of list) {
+    for (const p of dietSummary(h.data.time || h.day + 'T12:00:00').proteins) (byProt[p] ||= []).push(num(h.data.score ?? h.data.stool));
+  }
+  const rows = Object.entries(byProt).filter(([, v]) => v.length >= 3).sort((a, b) => b[1].length - a[1].length);
+  return `<div class="grid3">
+      <div class="stat"><div class="v">${last7.length ? fmt(avg(last7), 1) : '-'}</div><div class="l">avg score, 7 days</div></div>
+      <div class="stat"><div class="v">${fmt(good / list.length * 100)}%</div><div class="l">score 2–3, 60 days</div></div>
+      <div class="stat"><div class="v">${list.length}</div><div class="l">stools logged</div></div>
+    </div>
+    ${rows.length ? `<table style="margin-top:.75rem"><tr><th>Ate in prior 36 h</th><th class="r">stools</th><th class="r">avg score</th><th class="r">5+</th></tr>
+      ${rows.map(([p, v]) => `<tr><td>${esc(p)}</td><td class="r">${v.length}</td><td class="r">${fmt(v.reduce((a, b) => a + b, 0) / v.length, 1)}</td><td class="r">${v.filter(x => x >= 5).length}</td></tr>`).join('')}</table>
+      <p class="small muted">Shows which proteins tend to come before softer stools. A pattern over a few weeks is worth showing the vet.</p>` : '<p class="small muted">Diet patterns show once a protein has at least 3 logged stools after it.</p>'}`;
+}
+
+VIEWS.health = () => {
+  if (!S.stool) initStool();
+  const st = S.stool;
+  const seg = (k, list) => `<div class="seg">${list.map(([v, l]) => `<button data-action="stool-set" data-k="${k}" data-v="${v}" aria-pressed="${st[k] === v}">${esc(l)}</button>`).join('')}</div>`;
+  const recent = stools().filter(h => h.day >= C.addDays(C.todayStr(), -30));
+  const symptoms = S.health.filter(h => h.data.type !== 'stool' && !h.data.stool && h.day >= C.addDays(C.todayStr(), -30));
+  return `
+  ${healthAlerts()}
+  <section class="card">
+    <h2>Log a stool</h2>
+    <div class="field"><label for="s-time">When</label><input id="s-time" type="datetime-local" name="time" value="${esc(st.time)}" data-live="stool"></div>
+    <label>Consistency: pick the closest description</label>
+    <div class="score-cards">
+      ${STOOL_SCORES.map(([n, short, desc]) => `<button class="score-card" data-action="stool-score" data-v="${n}" aria-pressed="${st.score === n}"><span class="n">${n}</span><span><strong>${esc(short)}</strong><br><span class="small">${esc(desc)}</span></span></button>`).join('')}
+      <button class="score-card" data-action="stool-score" data-v="0" aria-pressed="${st.score === 0}"><span class="n">?</span><span><strong>Not sure</strong><br><span class="small">Add a photo and notes; score it later or ask the vet.</span></span></button>
+    </div>
+    <div class="field"><label>Colour</label>${seg('color', STOOL_OPTIONS.color)}</div>
+    <div class="field"><label>Mucus</label>${seg('mucus', STOOL_OPTIONS.mucus)}</div>
+    <div class="field"><label>Blood</label>${seg('blood', STOOL_OPTIONS.blood)}</div>
+    <div class="field"><label>Going</label>${seg('effort', STOOL_OPTIONS.effort)}</div>
+    <div class="field"><label>Anything else</label><div class="seg">${STOOL_OPTIONS.extras.map(([v, l]) => `<button data-action="stool-extra" data-v="${v}" aria-pressed="${st.extras.includes(v)}">${esc(l)}</button>`).join('')}</div></div>
+    <div class="field"><label for="s-photo">Photo (optional, kept private)</label>
+      <input id="s-photo" type="file" accept="image/*" capture="environment" data-action-change="stool-photo">
+      ${st.preview ? `<img class="thumb big" src="${esc(st.preview)}" alt="preview">` : ''}
+    </div>
+    <div class="field"><label for="s-notes">Notes</label><input id="s-notes" name="notes" value="${esc(st.notes)}" data-live="stool" placeholder="e.g. after dog park, ate grass"></div>
+    <button class="btn primary block" data-action="stool-save">Save stool</button>
+  </section>
+
+  <section class="card">
+    <h2>Other symptoms</h2>
+    <form id="health-form">
+      <div class="grid2">
+        <div class="field"><label>Date</label><input type="date" name="day" value="${C.todayStr()}" required></div>
+        <div class="field"><label>Appetite</label><select name="appetite"><option value="">-</option><option>normal</option><option>low</option><option>none</option><option>extra hungry</option></select></div>
+        <div class="field"><label>Energy</label><select name="energy"><option value="">-</option><option>normal</option><option>low</option><option>high</option></select></div>
+        <div class="field"><label class="inline" style="justify-content:flex-start;gap:.5rem;color:var(--text);margin-top:1.6rem"><input type="checkbox" name="vomit" style="width:auto;min-height:0;flex:0 0 auto"> Vomited</label></div>
+      </div>
+      <div class="field"><label>Notes (lumps, itching, drinking more…)</label><input name="notes"></div>
+      <button class="btn" type="submit">Save symptoms</button>
+    </form>
+  </section>
+
+  <section class="card">
+    <h2>Patterns</h2>
+    ${stoolPatternsHTML()}
+  </section>
+
+  <section class="card">
+    <h2>Last 30 days</h2>
+    <ul class="list">${recent.map(stoolEntryHTML).join('') || '<li class="muted">No stools logged yet.</li>'}</ul>
+    ${symptoms.length ? `<h3 style="margin-top:1rem">Symptoms</h3><ul class="list">${symptoms.map(h => `<li><span>${dayLabel(h.day)}: ${h.data.vomit ? 'vomited · ' : ''}${h.data.appetite ? `appetite ${esc(h.data.appetite)} · ` : ''}${h.data.energy ? `energy ${esc(h.data.energy)} · ` : ''}${esc(h.data.notes || '')}</span><button class="btn small danger" data-action="del" data-id="${h.id}" data-what="entry">Delete</button></li>`).join('')}</ul>` : ''}
+  </section>
+
+  <section class="card soft">
+    <h3>When to call the vet</h3>
+    <ul class="small" style="padding-left:1.1rem;margin:.25rem 0">
+      <li><strong>Same day:</strong> black/tarry stool, a lot of blood, diarrhea with vomiting, lethargy or not eating, straining with nothing coming out.</li>
+      <li><strong>Soon:</strong> diarrhea beyond 24–48 h, mucus/streaks of blood that keep coming back, worms seen.</li>
+      <li>Photos and the diet history here are useful to show the vet.</li>
+    </ul>
+  </section>`;
+};
+
+async function compressImage(file, maxDim) {
+  const bmp = await createImageBitmap(file);
+  const scale = Math.min(1, maxDim / Math.max(bmp.width, bmp.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(bmp.width * scale);
+  canvas.height = Math.round(bmp.height * scale);
+  canvas.getContext('2d').drawImage(bmp, 0, 0, canvas.width, canvas.height);
+  return new Promise(res => canvas.toBlob(res, 'image/jpeg', 0.72));
+}
+
+// ---------- TRENDS ----------
+VIEWS.trends = () => {
+  const s = S.settings;
+  const n = S.trendDays;
+  const days = Array.from({ length: n }, (_, i) => C.addDays(C.todayStr(), i - n + 1));
+  const logged = days.slice(0, -1).map(d => dayTotals(d)).filter(t => t.total > 0); // exclude today (in progress)
+  const avg = logged.length ? logged.reduce((a, t) => a + t.total, 0) / logged.length : 0;
+  const within = logged.filter(t => Math.abs(t.total - s.dailyKcalTarget) <= s.dailyKcalTarget * 0.1).length;
+  const avgSnack = logged.length ? logged.reduce((a, t) => a + t.snack, 0) / logged.length : 0;
+  const hd = S.historyDay;
+  const ht = dayTotals(hd);
+  const trend = C.weightTrend(S.weights, 90);
+  const adv = C.weightAdvice(trend, s.targetWeightKg);
+  return `
+  <section class="card">
+    <div class="card-head"><h2>Calories</h2>
+      <div class="seg">${[14, 30].map(d => `<button data-action="trend-days" data-v="${d}" aria-pressed="${n === d}">${d} days</button>`).join('')}</div>
+    </div>
+    <div class="grid3">
+      <div class="stat hl"><div class="v">${logged.length ? fmt(avg) : '-'}</div><div class="l">avg kcal/day (target ${fmt(s.dailyKcalTarget)})</div></div>
+      <div class="stat"><div class="v">${logged.length ? `${within}/${logged.length}` : '-'}</div><div class="l">days within ±10%</div></div>
+      <div class="stat"><div class="v">${logged.length ? fmt(avgSnack) : '-'}</div><div class="l">avg snack kcal</div></div>
+    </div>
+    <div class="chart-box" style="margin-top:.75rem"><canvas id="kcal-chart" aria-label="Daily calories"></canvas></div>
+    <p class="small muted">Averages leave out today and days with nothing logged.</p>
+  </section>
+
+  <section class="card">
+    <div class="card-head"><h2>Day by day</h2>
+      <span class="inline" style="flex:0 0 auto"><button class="btn small" data-action="hist" data-d="-1" aria-label="previous day">‹</button><strong class="nowrap">${dayLabel(hd)}</strong><button class="btn small" data-action="hist" data-d="1" aria-label="next day" ${hd >= C.todayStr() ? 'disabled' : ''}>›</button></span>
+    </div>
+    <p class="small">Total <strong>${fmt(ht.total)}</strong> kcal (home ${fmt(ht.home)}, kibble ${fmt(ht.kibble)}, snacks ${fmt(ht.snack)}) · ${esc(productLabel())} <strong>${fmt(ht.supplement, 2)} g</strong></p>
+    ${mealListHTML(mealsOn(hd))}
+    <div class="btn-row"><button class="btn small" data-action="export-csv">Export all meals (CSV)</button></div>
+  </section>
+
+  <section class="card">
+    <div class="card-head"><h2>Weight</h2><span class="muted small">target ${fmt(s.targetWeightKg, 1)} kg · vet range ${esc(s.vetTargetRange)}</span></div>
+    <p class="small">${S.weights.length ? `Latest <strong>${fmt(S.weights[0].data.kg, 2)} kg</strong> on ${dayLabel(S.weights[0].day)}` : 'No weigh-ins yet.'} Weigh whenever convenient (e.g. at vet visits or once a month).</p>
+    ${S.weights.length >= 2 ? `<div class="chart-box small-chart"><canvas id="weight-chart" aria-label="Weight over time"></canvas></div>` : ''}
+    ${S.weights.length >= 2 ? `<div class="alert ${adv.level} small">${esc(adv.text)}</div>` : ''}
+    <form id="weight-form" class="grid3" style="align-items:end">
+      <div class="field"><label>Date</label><input type="date" name="day" value="${C.todayStr()}" required></div>
+      <div class="field"><label>kg</label><input type="number" name="kg" step="0.05" inputmode="decimal" required></div>
+      <button class="btn" type="submit">Add</button>
+    </form>
+    ${S.weights.length ? `<details><summary>All weigh-ins (${S.weights.length})</summary>
+      <ul class="list">${S.weights.map(w => `<li><span>${dayLabel(w.day)} · <strong>${fmt(w.data.kg, 2)} kg</strong></span><button class="btn small danger" data-action="del" data-id="${w.id}" data-what="weight">Delete</button></li>`).join('')}</ul>
+    </details>` : ''}
+  </section>`;
+};
+
+function cssVar(n) { return getComputedStyle(document.documentElement).getPropertyValue(n).trim(); }
+
+AFTER.trends = () => {
+  if (!window.Chart) return;
+  const s = S.settings;
+  Chart.defaults.color = cssVar('--muted');
+  Chart.defaults.borderColor = cssVar('--line');
+  Chart.defaults.font.family = getComputedStyle(document.body).fontFamily;
+  const n = S.trendDays;
+  const days = Array.from({ length: n }, (_, i) => C.addDays(C.todayStr(), i - n + 1));
+  const tots = days.map(dayTotals);
+  S.charts.kcal = new Chart($('#kcal-chart'), {
+    type: 'bar',
+    data: {
+      labels: days,
+      datasets: [
+        { label: 'Home-cooked', data: tots.map(t => C.round(t.home)), backgroundColor: cssVar('--home'), stack: 'k' },
+        { label: 'Kibble', data: tots.map(t => C.round(t.kibble)), backgroundColor: cssVar('--kibble'), stack: 'k' },
+        { label: 'Snacks', data: tots.map(t => C.round(t.snack)), backgroundColor: cssVar('--treat'), stack: 'k' },
+        { type: 'line', label: 'Target', data: days.map(() => s.dailyKcalTarget), borderColor: cssVar('--text'), borderDash: [6, 4], pointRadius: 0, stack: 'target' },
+      ],
+    },
+    options: {
+      maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
+      scales: { x: { stacked: true, grid: { display: false }, ticks: { maxTicksLimit: 7, callback(v) { return dayLabel(this.getLabelForValue(v)).replace(/^\w+, /, ''); } } }, y: { stacked: true, beginAtZero: true } },
+      plugins: { legend: { labels: { boxWidth: 12 } } },
+    },
+  });
+
+  const w = S.weights.slice().sort((a, b) => a.day.localeCompare(b.day));
+  if (w.length >= 2 && $('#weight-chart')) {
+    S.charts.weight = new Chart($('#weight-chart'), {
+      type: 'line',
+      data: {
+        labels: w.map(x => x.day),
+        datasets: [
+          { label: 'Weight (kg)', data: w.map(x => x.data.kg), borderColor: cssVar('--primary'), backgroundColor: cssVar('--primary'), tension: .25, pointRadius: 3 },
+          { label: 'Target', data: w.map(() => s.targetWeightKg), borderColor: cssVar('--accent'), borderDash: [6, 4], pointRadius: 0 },
+        ],
+      },
+      options: {
+        maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
+        scales: { x: { ticks: { maxTicksLimit: 5, callback(v) { return dayLabel(this.getLabelForValue(v)).replace(/^\w+, /, ''); } }, grid: { display: false } },
+          y: { suggestedMin: s.targetWeightKg - 0.5, suggestedMax: Math.max(...w.map(x => x.data.kg)) + .5 } },
+        plugins: { legend: { display: false } },
+      },
+    });
+  }
+};
+
+// ---------- SETTINGS ----------
+VIEWS.settings = () => {
+  const s = S.settings, p = plan();
+  const customIngs = Object.entries(s.customIngredients || {});
+  return `
+  <form id="settings-form">
+  <section class="card">
+    <h2>Calories</h2>
+    <div class="grid2">
+      <div class="field"><label>Daily calorie target (kcal)</label><input type="number" name="dailyKcalTarget" value="${s.dailyKcalTarget}" required></div>
+      <div class="field"><label>Snacks & treats budget (kcal/day)</label><input type="number" name="treatKcalAllowance" value="${s.treatKcalAllowance}"></div>
+      <div class="field"><label>Home-cooked share of meals (%)</label><input type="number" name="homeCookPct" min="0" max="100" value="${s.homeCookPct}"></div>
+    </div>
+    <p class="small muted">Per day: ${fmt(p.home)} kcal home-cooked + ${fmt(p.kibble)} kcal kibble (${fmt(p.kibbleCups, 2)} cup), split over breakfast and dinner, plus up to ${fmt(s.treatKcalAllowance)} kcal snacks. The vet suggested about 1,200 kcal/day (adjust for activity). Keep snacks under ~10% of calories.</p>
+  </section>
+  <section class="card">
+    <h2>Kibble & supplement</h2>
+    <div class="field"><label>Kibble</label><input name="kibbleName" value="${esc(s.kibbleName)}"></div>
+    <div class="grid2">
+      <div class="field"><label>Kibble kcal per cup</label><input type="number" step="any" name="kibbleKcalPerCup" value="${s.kibbleKcalPerCup}"></div>
+      <div class="field"><label>Supplement</label><select name="supplementProduct">
+        <option value="canine" ${s.supplementProduct === 'canine' ? 'selected' : ''}>Balance IT Canine</option>
+        <option value="canine_plus" ${s.supplementProduct === 'canine_plus' ? 'selected' : ''}>Balance IT Canine Plus (×1.14)</option>
+      </select></div>
+    </div>
+  </section>
+  <section class="card">
+    <h2>Weight goal</h2>
+    <div class="grid2">
+      <div class="field"><label>Target weight (kg)</label><input type="number" step="0.1" name="targetWeightKg" value="${s.targetWeightKg}"></div>
+      <div class="field"><label>Vet's suggested range</label><input name="vetTargetRange" value="${esc(s.vetTargetRange)}"></div>
+    </div>
+  </section>
+  <section class="card">
+    <h2>Snack quick-picks</h2>
+    <div id="treat-rows">${(s.treats || []).map((t, i) => treatRow(t, i)).join('')}</div>
+    <button type="button" class="btn small" data-action="treat-add">+ Add</button>
+  </section>
+  <section class="card">
+    <h2>Health notes</h2>
+    <textarea name="healthNotes" rows="10" placeholder="Allergies, conditions, vet guidance…">${esc(s.healthNotes)}</textarea>
+  </section>
+  <button class="btn primary block" type="submit">Save settings</button>
+  </form>
+
+  <section class="card" style="margin-top:1rem">
+    <h2>Add an ingredient</h2>
+    <p class="small muted">For foods not in the list. Use USDA values for the cooked food, per 100 g (search "FoodData Central"). Linoleic acid is "18:2" under fatty acids.</p>
+    ${customIngs.length ? `<ul class="list">${customIngs.map(([k, v]) => `<li><span>${esc(v.name)} · ${fmt(v.kcal)} kcal/100 g · ${esc(v.role)}</span><button class="btn small danger" data-action="ing-del" data-k="${esc(k)}">Remove</button></li>`).join('')}</ul>` : ''}
+    <form id="ing-form" class="grid2">
+      <div class="field"><label>Name (cooked)</label><input name="name" required placeholder="Cauliflower, boiled"></div>
+      <div class="field"><label>Type</label><select name="role"><option value="protein">Protein</option><option value="carb">Carb</option><option value="veg" selected>Veg</option><option value="oil">Oil</option><option value="other">Other</option></select></div>
+      <div class="field"><label>kcal / 100 g</label><input name="kcal" type="number" step="any" required></div>
+      <div class="field"><label>Protein g / 100 g</label><input name="protein" type="number" step="any"></div>
+      <div class="field"><label>Fat g / 100 g</label><input name="fat" type="number" step="any"></div>
+      <div class="field"><label>Carb g / 100 g</label><input name="carb" type="number" step="any"></div>
+      <div class="field"><label>Linoleic acid g / 100 g</label><input name="la" type="number" step="any"></div>
+      <div class="field"><label>If protein: closest Balance IT protein</label><select name="rateRef"><option value="">none</option><option value="chicken">Chicken</option><option value="beef">Beef</option><option value="cod">White fish</option><option value="salmon">Oily fish</option><option value="turkey">Turkey</option></select></div>
+      <button class="btn" type="submit">Add ingredient</button>
+    </form>
+  </section>
+
+  <section class="card">
+    <h2>Account & data</h2>
+    <p class="small">${store.mode === 'local' ? 'Demo mode: data is saved only in this browser. Follow README.md to connect Supabase so you can both use it.' : `Signed in as <strong>${esc(S.user?.email)}</strong>.`}</p>
+    <div class="btn-row">
+      <button class="btn small" data-action="export-json">Export all data (JSON)</button>
+      ${store.mode !== 'local' ? '<button class="btn small" data-action="signout">Sign out</button>' : ''}
+    </div>
+  </section>`;
+};
+const treatRow = (t, i) => `<div class="grid2 treat-edit" data-i="${i}"><div class="field"><label>Snack</label><input name="treat-name" value="${esc(t.name)}"></div><div class="field"><label>kcal each</label><div class="inline"><input name="treat-kcal" type="number" step="any" value="${esc(t.kcal)}"><button type="button" class="btn small danger" data-action="treat-del" style="flex:0 0 auto">✕</button></div></div></div>`;
+
+// ---------- LOGIN ----------
+function loginHTML(err = '') {
+  return `<section class="card login">
+    <h2>Sign in</h2>
+    <p class="small muted">Use the email and password set up for you in Supabase.</p>
+    ${err ? `<div class="alert bad">${esc(err)}</div>` : ''}
+    <form id="login-form">
+      <div class="field"><label>Email</label><input type="email" name="email" autocomplete="username" required></div>
+      <div class="field"><label>Password</label><input type="password" name="password" autocomplete="current-password" required></div>
+      <button class="btn primary block" type="submit">Sign in</button>
+    </form>
+  </section>`;
+}
+
+// ---------------- actions ----------------
+const draftOf = scope => (scope === 'feed' ? S.feed : S.cook);
+const rerenderCalc = scope => {
+  if (scope === 'feed') $('#feed-calc').innerHTML = feedCalcHTML();
+  else $('#cook-calc').innerHTML = cookCalcHTML();
+};
+
+const ACTIONS = {
+  go: el => go(el.dataset.tab),
+  async del(el) {
+    if (!confirm(`Delete this ${el.dataset.what || 'entry'}?`)) return;
+    await removeRec(el.dataset.id, 'Deleted');
+  },
+  'start-meal': el => { initFeed(el.dataset.v); go('feed'); },
+  'feed-reset': () => { initFeed(S.feed?.mealType); render(); },
+  'feed-meal': el => { S.feed.mealType = el.dataset.v; if (S.tab !== 'feed') go('feed'); else render(); },
+  'feed-source': el => {
+    S.feed.source = el.dataset.v;
+    const b = S.batches.find(x => x.id === S.feed.batchId) || activeBatches()[0];
+    if (el.dataset.v === 'batch' && b) { S.feed.batchId = b.id; S.feed.portion = C.round(plan().perMeal.home / b.data.kcalPerGram); }
+    render();
+  },
+  'mix-add': el => { draftOf(el.dataset.scope).items.push({ key: '', grams: '' }); render(); },
+  'mix-del': el => {
+    const d = draftOf(el.dataset.scope);
+    d.items.splice(Number(el.dataset.idx), 1);
+    if (!d.items.length) d.items.push({ key: '', grams: '' });
+    render();
+  },
+  'mix-add-oil': el => {
+    const d = draftOf(el.dataset.scope);
+    const row = d.items.find(i => i.key === 'corn_oil');
+    if (row) row.grams = C.round(num(row.grams) + Number(el.dataset.g), 1);
+    else {
+      const empty = d.items.find(i => !i.key);
+      if (empty) Object.assign(empty, { key: 'corn_oil', grams: Number(el.dataset.g) });
+      else d.items.push({ key: 'corn_oil', grams: Number(el.dataset.g) });
+    }
+    render();
+  },
+  'snack-add': () => { S.feed.snacks.push({ desc: '', kcal: '' }); render(); },
+  'snack-del': el => { S.feed.snacks.splice(Number(el.dataset.idx), 1); if (!S.feed.snacks.length) S.feed.snacks.push({ desc: '', kcal: '' }); render(); },
+  'snack-pick': el => {
+    const i = Number(el.dataset.i), t = S.settings.treats[i];
+    const row = S.feed.snacks.find(x => x.pick === i);
+    const count = (row?.count || 0) + 1;
+    const next = { pick: i, count, desc: count > 1 ? `${count}× ${t.name}` : t.name, kcal: C.round(num(t.kcal) * count, 1) };
+    if (row) Object.assign(row, next);
+    else {
+      const empty = S.feed.snacks.find(x => !x.desc && !x.kcal);
+      if (empty) Object.assign(empty, next); else S.feed.snacks.push(next);
+    }
+    render();
+  },
+  async 'feed-save'() {
+    const f = S.feed, c = feedCalc();
+    if (c.total <= 0) { toast('Nothing to save yet'); return; }
+    const time = f.time ? new Date(f.time) : new Date();
+    let data;
+    if (c.snack) {
+      data = { time: time.toISOString(), mealType: 'Snack', snacks: c.snacks, snackKcal: C.round(c.snackKcal, 1), totalKcal: C.round(c.snackKcal, 1), notes: f.notes, by: S.user?.email || null };
+    } else {
+      if (c.status === 'off' && !confirm('This mix failed a safety check, so the supplement amount may not balance it. Save anyway?')) return;
+      if (MAIN_MEALS.includes(f.mealType) && mealsOn(C.todayStr(time)).some(m => m.data.mealType === f.mealType)
+        && !confirm(`${f.mealType} is already logged for that day. Log another?`)) return;
+      data = {
+        time: time.toISOString(), mealType: f.mealType, source: f.source,
+        batchId: f.source === 'batch' ? f.batchId : null,
+        title: c.title, proteins: c.proteins, templateId: f.source === 'mix' ? f.templateId : (c.batch?.data.templateId || null),
+        portion: C.round(c.portion, 1),
+        items: f.source === 'mix' ? c.e.rows : null,
+        homeKcal: C.round(c.home, 1), supplement: C.round(c.supp, 2), product: S.settings.supplementProduct,
+        rateSource: c.rateSource, evalStatus: c.status,
+        kibbleCups: num(f.kibbleCups), kibbleKcal: C.round(c.kibbleKcal, 1),
+        totalKcal: C.round(c.total, 1), notes: f.notes, by: S.user?.email || null,
+      };
+    }
+    await save({ kind: 'meal', day: C.todayStr(time), data }, c.snack ? 'Snack saved' : `Saved · give ${fmt(c.supp, 2)} g ${productLabel()}`);
+    S.feed = null;
+    go('today');
+  },
+  'cook-reset': () => { initCook(null, S.cook?.days); render(); },
+  'cook-days': el => {
+    const nd = Number(el.dataset.v), od = S.cook.days;
+    if (S.cook.items.some(i => num(i.grams) > 0)) {
+      S.cook.items = S.cook.items.map(i => ({ ...i, grams: i.grams === '' ? '' : C.round(num(i.grams) * nd / od, num(i.grams) * nd / od < 5 ? 2 : 0) }));
+    }
+    S.cook.days = nd;
+    render();
+  },
+  'cook-this': el => { initCook(el.dataset.id, S.cook?.days); go('cook'); },
+  async 'cook-save'() {
+    const c = cookCalc(), e = c.e;
+    if (e.kcal <= 0) { toast('Enter the cooked amounts first'); return; }
+    if (e.status === 'off' && !confirm('This batch failed a safety check (see the red box). Save anyway?')) return;
+    const data = {
+      title: e.rateSource === 'verified' ? e.template.title : 'Custom: ' + mixTitle(e.rows),
+      templateId: e.rateSource === 'verified' ? e.template.id : null,
+      proteins: proteinsOf(e.rows), days: S.cook.days,
+      items: e.rows, kcal: C.round(e.kcal, 1), mixGrams: C.round(c.mixGrams, 1),
+      kcalPerGram: c.kcalPerGram, rate: e.rate, rateSource: e.rateSource, product: S.settings.supplementProduct,
+      evalStatus: e.status, checks: e.checks.map(x => x.text), status: 'active',
+      notes: S.cook.notes, by: S.user?.email || null,
+    };
+    const row = await save({ kind: 'batch', day: C.todayStr(), data }, 'Batch saved');
+    S.cook = null;
+    initFeed();
+    if (row?.id) { S.feed.source = 'batch'; S.feed.batchId = row.id; S.feed.portion = C.round(plan().perMeal.home / data.kcalPerGram); }
+    go('today');
+  },
+  async 'batch-done'(el) {
+    const b = S.batches.find(x => x.id === el.dataset.id);
+    if (!b) return;
+    await save({ id: b.id, kind: 'batch', day: b.day, data: { ...b.data, status: 'done' } }, 'Batch marked finished');
+    if (S.feed?.batchId === b.id) S.feed = null;
+    render();
+  },
+  'recipe-filter': el => { S.recipeFilter = el.dataset.v; render(); },
+  hist: el => { S.historyDay = C.addDays(S.historyDay, Number(el.dataset.d)); render(); },
+  'trend-days': el => { S.trendDays = Number(el.dataset.v); render(); },
+  'stool-score': el => { S.stool.score = Number(el.dataset.v); render(); },
+  'stool-set': el => { S.stool[el.dataset.k] = el.dataset.v; render(); },
+  'stool-extra': el => {
+    const v = el.dataset.v, x = S.stool.extras;
+    S.stool.extras = x.includes(v) ? x.filter(y => y !== v) : [...x, v];
+    render();
+  },
+  async 'stool-save'(el) {
+    const st = S.stool;
+    if (st.score == null) { toast('Pick a consistency (or "Not sure")'); return; }
+    el.disabled = true;
+    try {
+      const time = st.time ? new Date(st.time) : new Date();
+      const day = C.todayStr(time);
+      const data = {
+        type: 'stool', time: time.toISOString(), score: st.score || null,
+        color: st.color, mucus: st.mucus, blood: st.blood, effort: st.effort, extras: st.extras,
+        notes: st.notes, by: S.user?.email || null,
+      };
+      if (st.file) {
+        setSync('Uploading photo…');
+        const blob = await compressImage(st.file, store.photoMaxDim);
+        Object.assign(data, await store.uploadPhoto(blob, `${day}/${uid()}.jpg`));
+      }
+      await save({ kind: 'health', day, data }, 'Stool logged');
+      initStool();
+      render();
+      window.scrollTo(0, document.body.scrollHeight);
+    } catch (e) {
+      toast('Could not save: ' + (e.message || e));
+    } finally {
+      if (el.isConnected) el.disabled = false;
+    }
+  },
+  'treat-add': () => { $('#treat-rows').insertAdjacentHTML('beforeend', treatRow({ name: '', kcal: '' }, Date.now())); },
+  'treat-del': el => el.closest('.treat-edit').remove(),
+  async 'ing-del'(el) {
+    const ci = { ...(S.settings.customIngredients || {}) };
+    delete ci[el.dataset.k];
+    await save({ kind: 'settings', ...settingsRec({ ...S.settings, customIngredients: ci }) }, 'Removed');
+    render();
+  },
+  'export-csv': () => {
+    const rows = [['date', 'time', 'meal', 'by', 'what', 'proteins', 'home_g', 'home_kcal', 'balance_it_g', 'amount_type', 'kibble_cups', 'kibble_kcal', 'snack_kcal', 'total_kcal', 'check', 'notes']];
+    for (const m of S.meals.slice().sort((a, b) => (a.data.time || '').localeCompare(b.data.time || ''))) {
+      const d = m.data;
+      const what = d.mealType === 'Snack' ? (d.snacks || []).map(s => s.desc).join('; ') : (d.title || d.recipeTitle);
+      rows.push([m.day, d.time ? timeOf(d.time) : '', d.mealType, who(d.by), what, (d.proteins || []).join('; '), d.portion, d.homeKcal, d.supplement, d.rateSource, d.kibbleCups, d.kibbleKcal, num(d.snackKcal) + num(d.treatKcal), d.totalKcal, d.evalStatus, d.notes]);
+    }
+    download('chibii-meals.csv', rows.map(r => r.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\n'), 'text/csv');
+  },
+  async 'export-json'() {
+    const out = {};
+    for (const k of ['settings', 'meal', 'batch', 'weight', 'health', 'recipe']) out[k] = await store.list(k);
+    download('chibii-data.json', JSON.stringify(out, null, 2), 'application/json');
+  },
+  async signout() { await store.signOut(); S.user = null; $('#main').innerHTML = loginHTML(); },
+};
+
+function settingsRec(data) { return { id: '00000000-0000-0000-0000-000000000001', day: null, data }; }
+
+function download(name, text, type) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type }));
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+const CHANGE = {
+  'feed-batch': el => { S.feed.batchId = el.value; const b = S.batches.find(x => x.id === el.value); if (b) S.feed.portion = C.round(plan().perMeal.home / b.data.kcalPerGram); render(); },
+  'mix-template': el => {
+    if (!el.value) return;
+    const d = draftOf(el.dataset.scope);
+    const r = recipeById(el.value);
+    const kcal = el.dataset.scope === 'feed' ? plan().perMeal.home : plan().home * S.cook.days;
+    d.items = newMixItems(r, kcal);
+    d.templateId = r.id;
+    render();
+    toast(`Filled from "${r.title}". Adjust to what you cooked.`);
+  },
+  'mix-key': el => {
+    const d = draftOf(el.dataset.scope);
+    d.items[Number(el.dataset.idx)].key = el.value;
+    render();
+  },
+  async 'stool-photo'(el) {
+    const file = el.files?.[0];
+    if (!file) return;
+    S.stool.file = file;
+    S.stool.preview = URL.createObjectURL(file);
+    render();
+  },
+};
+
+const LIVE = {
+  feed: el => { S.feed[el.name] = el.value; $('#feed-calc').innerHTML = feedCalcHTML(); },
+  cook: el => { S.cook[el.name] = el.value; $('#cook-calc').innerHTML = cookCalcHTML(); },
+  mix: el => {
+    const d = draftOf(el.dataset.scope);
+    d.items[Number(el.dataset.idx)].grams = el.value;
+    rerenderCalc(el.dataset.scope);
+  },
+  snack: el => {
+    const row = S.feed.snacks[Number(el.dataset.idx)];
+    row[el.name] = el.value;
+    delete row.pick; delete row.count; // typed by hand: no longer a quick-pick counter
+    $('#feed-calc').innerHTML = feedCalcHTML();
+  },
+  stool: el => { S.stool[el.name] = el.value; },
+};
+
+const FORMS = {
+  async 'login-form'(fd) {
+    try {
+      S.user = await store.signIn(fd.get('email'), fd.get('password'));
+      await startApp();
+    } catch (e) {
+      $('#main').innerHTML = loginHTML(e.message || 'Sign-in failed');
+    }
+  },
+  async 'weight-form'(fd) {
+    const kg = num(fd.get('kg'));
+    if (kg < 10 || kg > 60) { toast('Enter a weight in kg'); return; }
+    await save({ kind: 'weight', day: fd.get('day'), data: { kg, by: S.user?.email || null } }, 'Weight saved');
+    render();
+  },
+  async 'health-form'(fd) {
+    const data = {
+      type: 'symptom', vomit: fd.get('vomit') === 'on', time: new Date(fd.get('day') + 'T' + new Date().toTimeString().slice(0, 5)).toISOString(),
+      appetite: fd.get('appetite') || null, energy: fd.get('energy') || null, notes: fd.get('notes') || '', by: S.user?.email || null,
+    };
+    if (!data.vomit && !data.appetite && !data.energy && !data.notes) { toast('Nothing to save'); return; }
+    await save({ kind: 'health', day: fd.get('day'), data }, 'Saved');
+    render();
+  },
+  async 'settings-form'(fd, form) {
+    const s = { ...S.settings };
+    for (const k of ['dailyKcalTarget', 'treatKcalAllowance', 'homeCookPct', 'kibbleKcalPerCup', 'targetWeightKg']) s[k] = num(fd.get(k));
+    for (const k of ['kibbleName', 'supplementProduct', 'vetTargetRange', 'healthNotes']) s[k] = fd.get(k) ?? s[k];
+    s.homeCookPct = Math.min(100, Math.max(0, s.homeCookPct));
+    s.mealsPerDay = 2;
+    if (s.dailyKcalTarget < 300 || s.kibbleKcalPerCup <= 0) { toast('Check the calorie numbers'); return; }
+    s.treats = [...form.querySelectorAll('.treat-edit')].map(r => ({
+      name: r.querySelector('[name="treat-name"]').value.trim(),
+      kcal: num(r.querySelector('[name="treat-kcal"]').value),
+    })).filter(t => t.name);
+    if (s.treats.some(t => ALLERGY.test(t.name))) toast('Heads up: Chibii is allergic to blueberries');
+    await save({ kind: 'settings', ...settingsRec(s) }, 'Settings saved');
+    S.feed = null; S.cook = null;
+    render();
+  },
+  async 'ing-form'(fd) {
+    const name = fd.get('name').trim();
+    if (ALLERGY.test(name)) { toast('Chibii is allergic to blueberries'); return; }
+    const key = 'custom_' + name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
+    const v = { name, short: name, role: fd.get('role'), kcal: num(fd.get('kcal')), protein: num(fd.get('protein')), fat: num(fd.get('fat')), carb: num(fd.get('carb')), la: num(fd.get('la')), rateRef: fd.get('rateRef') || null };
+    const ci = { ...(S.settings.customIngredients || {}), [key]: v };
+    await save({ kind: 'settings', ...settingsRec({ ...S.settings, customIngredients: ci }) }, 'Ingredient added');
+    render();
+  },
+  async 'custom-recipe'(fd) {
+    const items = [];
+    for (let i = 0; i < 8; i++) {
+      const k = fd.get('ing' + i), g = num(fd.get('g' + i));
+      if (k && g > 0) items.push([k, g]);
+    }
+    const bic = num(fd.get('bic'));
+    if (!items.some(([k]) => ing(k)?.role === 'protein') || bic <= 0) { toast('Need at least one protein and the Balance IT grams'); return; }
+    const recipe = {
+      id: 'custom-' + Date.now(), title: fd.get('title').trim(), protein: fd.get('protein').trim() || 'Custom',
+      tier: fd.get('tier'), balanceItId: fd.get('balanceItId').trim() || null, bic, items, note: fd.get('note') || '',
+    };
+    recipe.statedKcal = C.round(C.itemsKcal(items, S.settings));
+    await save({ kind: 'recipe', day: C.todayStr(), data: recipe }, 'Recipe saved');
+    render();
+  },
+};
+
+// ---------------- wiring ----------------
+function wire() {
+  $('#tabbar').addEventListener('click', e => {
+    const b = e.target.closest('button[data-tab]');
+    if (b) go(b.dataset.tab);
+  });
+  const main = $('#main');
+  main.addEventListener('click', e => {
+    const el = e.target.closest('[data-action]');
+    if (!el || !ACTIONS[el.dataset.action]) return;
+    e.preventDefault();
+    Promise.resolve(ACTIONS[el.dataset.action](el, e)).catch(err => console.error(err));
+  });
+  main.addEventListener('change', e => {
+    const el = e.target.closest('[data-action-change]');
+    if (el && CHANGE[el.dataset.actionChange]) Promise.resolve(CHANGE[el.dataset.actionChange](el)).catch(err => console.error(err));
+  });
+  main.addEventListener('input', e => {
+    const el = e.target.closest('[data-live]');
+    if (el && LIVE[el.dataset.live]) LIVE[el.dataset.live](el);
+  });
+  main.addEventListener('submit', e => {
+    const form = e.target;
+    if (!FORMS[form.id]) return;
+    e.preventDefault();
+    const btn = form.querySelector('[type="submit"]');
+    if (btn) btn.disabled = true;
+    Promise.resolve(FORMS[form.id](new FormData(form), form))
+      .catch(err => console.error(err))
+      .finally(() => { if (btn?.isConnected) btn.disabled = false; });
+  });
+  window.addEventListener('hashchange', () => {
+    const t = location.hash.slice(1);
+    if (VIEWS[t] && t !== S.tab && S.user) go(t);
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && S.user) scheduleReload();
+  });
+}
+
+async function startApp() {
+  try {
+    await loadAll();
+  } catch (e) {
+    console.error(e);
+    $('#main').innerHTML = `<section class="card"><div class="alert bad">Could not load data: ${esc(e.message || e)}</div><p class="small">If you just set up Supabase, check that your email is in <code>household_members</code> and that schema.sql ran without errors.</p></section>`;
+    return;
+  }
+  store.subscribe(scheduleReload);
+  const t = location.hash.slice(1);
+  S.tab = VIEWS[t] ? t : 'today';
+  render();
+}
+
+async function boot() {
+  wire();
+  await initStore();
+  if (store.mode === 'local') {
+    $('#banner').innerHTML = '<div class="alert warn small">Demo mode: data is saved only on this device. See README.md to connect Supabase for shared use.</div>';
+  }
+  S.user = await store.getUser();
+  store.onAuthChange(u => { S.user = u; });
+  if (!S.user) { $('#main').innerHTML = loginHTML(); return; }
+  await startApp();
+}
+
+boot().catch(e => {
+  console.error(e);
+  $('#main').innerHTML = `<div class="alert bad">Failed to start: ${esc(e.message || e)}</div>`;
+});

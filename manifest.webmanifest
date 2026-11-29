@@ -1,0 +1,11 @@
+{
+  "name": "Chibii Meals",
+  "short_name": "Chibii",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#faf7f0",
+  "theme_color": "#2f6f62",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}
