@@ -173,7 +173,7 @@ export function addonInfo(key, s) {
   if (!a) return null;
   const cfg = { ...(s?.addons?.[key] || {}) };
   if (key === 'grizzly') {
-    const tsp = 1 / (num(cfg.pumpsPerTsp) || 2.5);
+    const tsp = num(cfg.tspPerPump) || 0.7; // label: one pump stroke = approx. 0.7 tsp
     return { key, ...a, kcal: a.kcalPerTsp * tsp, epaDha: a.epaDhaPerTsp * tsp };
   }
   return { key, ...a, kcal: num(cfg.kcalPerChew), epaDha: a.epaDha || 0 };

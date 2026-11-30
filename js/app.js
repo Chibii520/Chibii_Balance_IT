@@ -375,9 +375,9 @@ function addonSettingsHTML(s) {
     <div class="grid3">
       <div class="field"><label>Pumps at breakfast</label>${num2('ad-grizzly-breakfast', a.grizzly?.breakfast, '0.5')}</div>
       <div class="field"><label>Pumps at dinner</label>${num2('ad-grizzly-dinner', a.grizzly?.dinner, '0.5')}</div>
-      <div class="field"><label>Pumps to fill 1 tsp</label>${num2('ad-grizzly-ppt', a.grizzly?.pumpsPerTsp, '0.5')}</div>
+      <div class="field"><label>Teaspoons per pump</label>${num2('ad-grizzly-tpp', a.grizzly?.tspPerPump ?? 0.7, '0.05')}</div>
     </div>
-    <p class="small muted">Label: 37 kcal and 815 mg EPA+DHA per teaspoon. So 1 pump ≈ <strong>${fmt(g.kcal, 1)} kcal</strong> and ${fmt(g.epaDha)} mg EPA+DHA. The pump size isn't on the label: pump into a measuring teaspoon and count (2.5 is an estimate).</p>
+    <p class="small muted">Label: 37 kcal and 815 mg EPA+DHA per teaspoon. One pump stroke is about 0.7 tsp (label), so 1 pump ≈ <strong>${fmt(g.kcal, 1)} kcal</strong> and ${fmt(g.epaDha)} mg EPA+DHA. Label dose for 51–75 lb: 2 pumps a day.</p>
     <h3>${esc(dq.name)}</h3>
     <div class="grid3">
       <div class="field"><label>Chews at breakfast</label>${num2('ad-dasuquin-breakfast', a.dasuquin?.breakfast, '1')}</div>
@@ -1477,7 +1477,7 @@ const FORMS = {
     s.mixerName = (fd.get('mixerName') || '').trim() || DEFAULT_SETTINGS.mixerName;
     s.mixerKcalPerKg = num(fd.get('mixerKcalPerKg')) || DEFAULT_SETTINGS.mixerKcalPerKg;
     s.addons = {
-      grizzly: { breakfast: num(fd.get('ad-grizzly-breakfast')), dinner: num(fd.get('ad-grizzly-dinner')), pumpsPerTsp: num(fd.get('ad-grizzly-ppt')) || 2.5 },
+      grizzly: { breakfast: num(fd.get('ad-grizzly-breakfast')), dinner: num(fd.get('ad-grizzly-dinner')), tspPerPump: num(fd.get('ad-grizzly-tpp')) || 0.7 },
       dasuquin: { breakfast: num(fd.get('ad-dasuquin-breakfast')), dinner: num(fd.get('ad-dasuquin-dinner')), kcalPerChew: num(fd.get('ad-dasuquin-kcal')) },
     };
     for (const k of ['kibbleName', 'supplementProduct', 'vetTargetRange', 'healthNotes']) s[k] = fd.get(k) ?? s[k];
