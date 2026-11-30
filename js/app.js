@@ -8,6 +8,16 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const fmt = (n, d = 0) => C.round(n, d).toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d });
 const gr = n => (Math.abs(n) < 10 ? fmt(n, 1) : fmt(n)); // grams display
 const num = v => { const n = parseFloat(v); return isFinite(n) ? n : 0; };
+// Kibble is weighed in grams (or oz). Old entries saved in cups are converted by calories.
+const OZ = 28.3495;
+const kibPerG = () => (num(S.settings.kibbleKcalPerKg) || 3550) / 1000;
+const kibOz = () => S.settings.kibbleUnit === 'oz';
+const kibUnit = () => (kibOz() ? 'oz' : 'g');
+const kibStep = () => (kibOz() ? '0.1' : '1');
+const kibToUnit = g => (kibOz() ? C.round(g / OZ, 1) : Math.round(g));
+const kibFromUnit = v => (kibOz() ? num(v) * OZ : num(v));
+const kibFmt = g => (kibOz() ? `${fmt(g / OZ, 1)} oz` : `${fmt(g)} g`);
+const kibGramsOf = d => (d.kibbleGrams != null ? num(d.kibbleGrams) : num(d.kibbleCups) * num(S.settings.kibbleKcalPerCup || 352) / kibPerG());
 const timeOf = iso => new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 const dayLabel = d => new Date(d + 'T12:00:00').toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
 const who = email => (email ? String(email).split('@')[0] : '');
@@ -166,7 +176,7 @@ function mealListHTML(meals, { allowDelete = true } = {}) {
           <div><strong>${esc(d.mealType || 'Meal')}</strong> <span class="muted small">${d.time ? timeOf(d.time) : ''}${d.by ? ' · ' + esc(who(d.by)) : ''}</span></div>
           ${d.homeKcal ? `<div class="small">${esc(d.title || d.recipeTitle || 'Home-cooked')}: ${gr(num(d.portion))} g · ${fmt(d.homeKcal)} kcal</div>
           <div class="small">${esc(productLabel())}: <strong>${fmt(d.supplement, 2)} g</strong>${d.rateSource === 'estimate' ? ' <span class="muted">(est.)</span>' : ''}</div>` : ''}
-          ${d.kibbleCups ? `<div class="small">Kibble ${fmt(d.kibbleCups, 2)} cup (${fmt(d.kibbleKcal)} kcal)</div>` : ''}
+          ${kibGramsOf(d) > 0 ? `<div class="small">Kibble ${kibFmt(kibGramsOf(d))} (${fmt(d.kibbleKcal)} kcal)</div>` : ''}
           ${snacks ? `<div class="small ${d.mealType === 'Snack' ? '' : 'muted'}">${snacks}</div>` : ''}
           ${d.notes ? `<div class="small muted">${esc(d.notes)}</div>` : ''}
         </div>
@@ -288,7 +298,7 @@ function dietSummary(iso) {
     (m.data.proteins || []).forEach(p => prot.add(p));
     (m.data.snacks || []).forEach(s => snacks.push(s.desc));
   }
-  return { proteins: [...prot], snacks, kibble: ms.some(m => num(m.data.kibbleCups) > 0) };
+  return { proteins: [...prot], snacks, kibble: ms.some(m => kibGramsOf(m.data) > 0) };
 }
 
 function stoolFlags(h) {
@@ -352,7 +362,7 @@ VIEWS.today = () => {
     <div class="card-head"><h3>Each meal (breakfast & dinner)</h3><a href="#settings" class="small">Change</a></div>
     <div class="grid3">
       <div class="stat"><div class="v">${fmt(p.perMeal.home)}</div><div class="l">kcal home-cooked</div></div>
-      <div class="stat"><div class="v">${fmt(p.perMeal.kibbleCups, 2)}</div><div class="l">cup kibble (${fmt(p.perMeal.kibble)} kcal)</div></div>
+      <div class="stat"><div class="v">${kibFmt(p.perMeal.kibbleGrams)}</div><div class="l">kibble (${fmt(p.perMeal.kibble)} kcal)</div></div>
       <div class="stat"><div class="v">${fmt(s.treatKcalAllowance - t.snack)}</div><div class="l">snack kcal left today</div></div>
     </div>
   </section>
@@ -407,7 +417,7 @@ function initFeed(mealType, fromPlan) {
     batchId: pr?.data.batchId || '',
     items: items.length ? items : [{ key: '', grams: '' }],
     templateId: pr?.data.templateId || null,
-    kibbleCups: pr ? num(pr.data.kibbleCups) : C.round(p.perMeal.kibbleCups, 2),
+    kibble: kibToUnit(pr ? kibGramsOf(pr.data) : p.perMeal.kibbleGrams),
     snacks: [{ desc: '', kcal: '' }],
     notes: pr?.data.notes || '',
   };
@@ -427,7 +437,7 @@ function feedCalc() {
   const title = mixTitleOf(e, f);
   const proteins = proteinsOf(e.rows);
   const rateSource = home > 0 ? e.rateSource : null, status = home > 0 ? e.status : 'ok';
-  const kibbleKcal = num(f.kibbleCups) * s.kibbleKcalPerCup;
+  const kibbleKcal = kibFromUnit(f.kibble) * kibPerG();
   return { snack: false, home, supp, e, batch, portion, title, proteins, rateSource, status, kibbleKcal, total: home + kibbleKcal };
 }
 
@@ -450,7 +460,7 @@ function feedCalcHTML() {
     <div class="supp"><div><div class="l">Add ${esc(productLabel())}${c.rateSource === 'estimate' ? ' (estimate)' : ''}</div><div class="small">mix in after warming</div></div><div class="v">${fmt(c.supp, 2)} g</div></div>
     <table>
       <tr><td>Home-cooked ${c.portion ? `(${gr(c.portion)} g)` : ''}</td><td class="r">${fmt(c.home)} kcal</td><td class="r muted small">target ${fmt(p.perMeal.home)}</td></tr>
-      <tr><td>Kibble (${fmt(num(f.kibbleCups), 2)} cup)</td><td class="r">${fmt(c.kibbleKcal)} kcal</td><td class="r muted small">target ${fmt(p.perMeal.kibble)}</td></tr>
+      <tr><td>Kibble (${kibFmt(kibFromUnit(f.kibble))})</td><td class="r">${fmt(c.kibbleKcal)} kcal</td><td class="r muted small">target ${fmt(p.perMeal.kibble)}</td></tr>
       <tr><th>This meal</th><th class="r">${fmt(c.total)} kcal</th><th></th></tr>
     </table>
     <p class="small muted" style="margin-top:.5rem">Day total after this meal: <strong>${fmt(after)}</strong> of ${fmt(s.dailyKcalTarget)} kcal${c.home > 0 && c.total > 0 ? ` · home-cooked share ${fmt(c.home / c.total * 100)}%` : ''}</p>`;
@@ -495,7 +505,7 @@ VIEWS.feed = () => {
   <section class="card">
     <h3>Kibble</h3>
     <div class="field"><label for="f-kib">${esc(s.kibbleName)}</label>
-      <div class="inline"><input id="f-kib" type="number" inputmode="decimal" step="0.05" name="kibbleCups" value="${esc(f.kibbleCups)}" data-live="feed"><span class="unit">cups · suggested ${fmt(p.perMeal.kibbleCups, 2)}</span></div>
+      <div class="inline"><input id="f-kib" type="number" inputmode="decimal" step="${kibStep()}" min="0" name="kibble" value="${esc(f.kibble)}" data-live="feed"><span class="unit">${kibUnit()} · suggested ${kibFmt(p.perMeal.kibbleGrams)}</span></div>
     </div>
     <div class="field"><label for="f-notes">Notes</label><input id="f-notes" name="notes" value="${esc(f.notes)}" data-live="feed" placeholder="optional"></div>
     <p class="small muted">Treats and extras go under <a href="#" data-action="feed-meal" data-v="Snack">Snack</a>.</p>
@@ -586,7 +596,7 @@ function openPlanEditor(day, mt) {
   const r = planFor(day, mt);
   if (r) {
     const d = r.data;
-    S.planEdit = { id: r.id, day, mealType: mt, items: (d.items || []).map(i => ({ ...i })), templateId: d.templateId || null, batchId: d.batchId || '', kibbleCups: d.kibbleCups, notes: d.notes || '', fill: false };
+    S.planEdit = { id: r.id, day, mealType: mt, items: (d.items || []).map(i => ({ ...i })), templateId: d.templateId || null, batchId: d.batchId || '', kibble: kibToUnit(kibGramsOf(d)), notes: d.notes || '', fill: false };
   } else {
     // Start from the most recent earlier plan for the same meal, if any.
     const prev = S.plans.filter(p => p.data.mealType === mt && p.day < day).sort((a, b) => b.day.localeCompare(a.day))[0];
@@ -595,7 +605,7 @@ function openPlanEditor(day, mt) {
       day, mealType: mt,
       items: d && d.items?.length ? d.items.map(i => ({ ...i })) : [{ key: '', grams: '' }],
       templateId: d?.templateId || null, batchId: d?.batchId || '',
-      kibbleCups: d ? d.kibbleCups : C.round(plan().perMeal.kibbleCups, 2),
+      kibble: kibToUnit(d ? kibGramsOf(d) : plan().perMeal.kibbleGrams),
       notes: '', fill: false, copiedFrom: prev?.day || null,
     };
   }
@@ -604,7 +614,7 @@ function openPlanEditor(day, mt) {
 
 function planCalcHTML() {
   const ed = S.planEdit, e = evalDraft(ed), s = S.settings, p = plan();
-  const kib = num(ed.kibbleCups) * s.kibbleKcalPerCup;
+  const kib = kibFromUnit(ed.kibble) * kibPerG();
   return `${batchHintHTML(ed, e.kcal)}${mixStatusHTML(e, 'plan')}
     <div class="supp"><div><div class="l">${esc(productLabel())}${e.rateSource === 'estimate' && e.kcal > 0 ? ' (estimate)' : ''}</div><div class="small">${fmt(e.kcal)} kcal home-cooked + ${fmt(kib)} kcal kibble = <strong>${fmt(e.kcal + kib)}</strong> (target ${fmt(p.perMeal.home + p.perMeal.kibble)})</div></div><div class="v">${fmt(e.supplement, 2)} g</div></div>`;
 }
@@ -615,7 +625,7 @@ function planSlotBody(r, today, logged) {
     <div class="plan-main">
       <div><strong>${esc(d.mealType)}</strong>${logged ? ' <span class="badge core">✓ logged</span>' : ''}</div>
       <div class="small">${esc(d.title)}</div>
-      <div class="small muted">${fmt(d.homeKcal)} kcal home-cooked · <strong>${fmt(d.supplement, 2)} g</strong> ${esc(productLabel())}${d.rateSource === 'estimate' ? ' (est.)' : ''} · ${fmt(d.kibbleCups, 2)} cup kibble</div>
+      <div class="small muted">${fmt(d.homeKcal)} kcal home-cooked · <strong>${fmt(d.supplement, 2)} g</strong> ${esc(productLabel())}${d.rateSource === 'estimate' ? ' (est.)' : ''} · ${kibFmt(kibGramsOf(d))} kibble</div>
       ${d.status && d.status !== 'ok' ? '<div class="small" style="color:var(--warn)">Has warnings: tap Edit to check</div>' : ''}
       ${d.notes ? `<div class="small muted">${esc(d.notes)}</div>` : ''}
     </div>
@@ -633,7 +643,7 @@ function planEditorHTML() {
     ${ed.copiedFrom ? `<p class="small muted">Started as a copy of ${dayLabel(ed.copiedFrom)}. Change as needed.</p>` : ''}
     ${mixEditorHTML('plan', ed, p.perMeal.home)}
     <div class="grid2">
-      <div class="field"><label for="pl-kib">Kibble (cups)</label><div class="inline"><input id="pl-kib" type="number" inputmode="decimal" step="0.05" min="0" name="kibbleCups" value="${esc(ed.kibbleCups)}" data-live="plan"><span class="unit">suggested ${fmt(p.perMeal.kibbleCups, 2)}</span></div></div>
+      <div class="field"><label for="pl-kib">Kibble (${kibUnit()})</label><div class="inline"><input id="pl-kib" type="number" inputmode="decimal" step="${kibStep()}" min="0" name="kibble" value="${esc(ed.kibble)}" data-live="plan"><span class="unit">suggested ${kibFmt(p.perMeal.kibbleGrams)}</span></div></div>
       <div class="field"><label for="pl-notes">Notes</label><input id="pl-notes" name="notes" value="${esc(ed.notes)}" data-live="plan" placeholder="optional"></div>
     </div>
     <div id="plan-calc">${planCalcHTML()}</div>
@@ -656,7 +666,7 @@ VIEWS.plan = () => {
     <div class="card-head"><h2>Meal plan</h2>
       <div class="btn-row" style="margin:0"><button class="btn small" data-action="plan-week" data-d="-7" aria-label="Previous week">‹</button><button class="btn small" data-action="plan-week" data-d="0">From today</button><button class="btn small" data-action="plan-week" data-d="7" aria-label="Next week">›</button></div>
     </div>
-    <p class="small muted">Plan breakfast and dinner ahead: about ${fmt(p.perMeal.home)} kcal home-cooked + ${fmt(p.perMeal.kibbleCups, 2)} cup kibble each. On the day, tap <strong>Add to today's meal</strong> to pre-fill Feed, then adjust to what he actually ate.</p>
+    <p class="small muted">Plan breakfast and dinner ahead: about ${fmt(p.perMeal.home)} kcal home-cooked + ${kibFmt(p.perMeal.kibbleGrams)} kibble each. On the day, tap <strong>Add to today's meal</strong> to pre-fill Feed, then adjust to what he actually ate.</p>
   </section>
   ${days.map(day => `<section class="card plan-day ${day === today ? 'is-today' : ''}">
     <div class="card-head"><h3>${day === today ? 'Today · ' : ''}${dayLabel(day)}</h3></div>
@@ -967,13 +977,17 @@ VIEWS.settings = () => {
       <div class="field"><label>Snacks & treats budget (kcal/day)</label><input type="number" name="treatKcalAllowance" value="${s.treatKcalAllowance}"></div>
       <div class="field"><label>Home-cooked share of meals (%)</label><input type="number" name="homeCookPct" min="0" max="100" value="${s.homeCookPct}"></div>
     </div>
-    <p class="small muted">Per day: ${fmt(p.home)} kcal home-cooked + ${fmt(p.kibble)} kcal kibble (${fmt(p.kibbleCups, 2)} cup), split over breakfast and dinner, plus up to ${fmt(s.treatKcalAllowance)} kcal snacks. The vet suggested about 1,200 kcal/day (adjust for activity). Keep snacks under ~10% of calories.</p>
+    <p class="small muted">Per day: ${fmt(p.home)} kcal home-cooked + ${fmt(p.kibble)} kcal kibble (${kibFmt(p.kibbleGrams)}), split over breakfast and dinner, plus up to ${fmt(s.treatKcalAllowance)} kcal snacks. The vet suggested about 1,200 kcal/day (adjust for activity). Keep snacks under ~10% of calories.</p>
   </section>
   <section class="card">
     <h2>Kibble & supplement</h2>
     <div class="field"><label>Kibble</label><input name="kibbleName" value="${esc(s.kibbleName)}"></div>
     <div class="grid2">
-      <div class="field"><label>Kibble kcal per cup</label><input type="number" step="any" name="kibbleKcalPerCup" value="${s.kibbleKcalPerCup}"></div>
+      <div class="field"><label>Kibble kcal per kg <span class="muted small">(on the bag)</span></label><input type="number" step="any" name="kibbleKcalPerKg" value="${s.kibbleKcalPerKg}"></div>
+      <div class="field"><label>Weigh kibble in</label><select name="kibbleUnit">
+        <option value="g" ${kibOz() ? '' : 'selected'}>grams (g)</option>
+        <option value="oz" ${kibOz() ? 'selected' : ''}>ounces (oz)</option>
+      </select></div>
       <div class="field"><label>Supplement</label><select name="supplementProduct">
         <option value="canine" ${s.supplementProduct === 'canine' ? 'selected' : ''}>Balance IT Canine</option>
         <option value="canine_plus" ${s.supplementProduct === 'canine_plus' ? 'selected' : ''}>Balance IT Canine Plus (×1.14)</option>
@@ -1093,7 +1107,7 @@ const ACTIONS = {
   },
   async 'plan-save'(el) {
     const ed = S.planEdit, e = evalDraft(ed);
-    if (e.kcal <= 0 && !num(ed.kibbleCups)) { toast('Add ingredients or kibble first'); return; }
+    if (e.kcal <= 0 && !num(ed.kibble)) { toast('Add ingredients or kibble first'); return; }
     if (e.status === 'off' && !confirm('This mix failed a safety check (see the red box). Save the plan anyway?')) return;
     el.disabled = true;
     const data = {
@@ -1104,7 +1118,7 @@ const ACTIONS = {
       title: mixTitleOf(e, ed), proteins: proteinsOf(e.rows),
       homeKcal: C.round(e.kcal, 1), supplement: C.round(e.supplement, 2),
       rateSource: e.kcal > 0 ? e.rateSource : null, status: e.kcal > 0 ? e.status : 'ok',
-      kibbleCups: num(ed.kibbleCups), notes: ed.notes || '', by: S.user?.email || null,
+      kibbleGrams: C.round(kibFromUnit(ed.kibble), 1), notes: ed.notes || '', by: S.user?.email || null,
     };
     try {
       let n = 0;
@@ -1172,7 +1186,7 @@ const ACTIONS = {
         items: c.e.rows,
         homeKcal: C.round(c.home, 1), supplement: C.round(c.supp, 2), product: S.settings.supplementProduct,
         rateSource: c.rateSource, evalStatus: c.status,
-        kibbleCups: num(f.kibbleCups), kibbleKcal: C.round(c.kibbleKcal, 1),
+        kibbleGrams: C.round(kibFromUnit(f.kibble), 1), kibbleKcal: C.round(c.kibbleKcal, 1),
         totalKcal: C.round(c.total, 1), notes: f.notes, by: S.user?.email || null,
       };
     }
@@ -1261,11 +1275,11 @@ const ACTIONS = {
     render();
   },
   'export-csv': () => {
-    const rows = [['date', 'time', 'meal', 'by', 'what', 'proteins', 'home_g', 'home_kcal', 'balance_it_g', 'amount_type', 'kibble_cups', 'kibble_kcal', 'snack_kcal', 'total_kcal', 'check', 'notes']];
+    const rows = [['date', 'time', 'meal', 'by', 'what', 'proteins', 'home_g', 'home_kcal', 'balance_it_g', 'amount_type', 'kibble_g', 'kibble_kcal', 'snack_kcal', 'total_kcal', 'check', 'notes']];
     for (const m of S.meals.slice().sort((a, b) => (a.data.time || '').localeCompare(b.data.time || ''))) {
       const d = m.data;
       const what = d.mealType === 'Snack' ? (d.snacks || []).map(s => s.desc).join('; ') : (d.title || d.recipeTitle);
-      rows.push([m.day, d.time ? timeOf(d.time) : '', d.mealType, who(d.by), what, (d.proteins || []).join('; '), d.portion, d.homeKcal, d.supplement, d.rateSource, d.kibbleCups, d.kibbleKcal, num(d.snackKcal) + num(d.treatKcal), d.totalKcal, d.evalStatus, d.notes]);
+      rows.push([m.day, d.time ? timeOf(d.time) : '', d.mealType, who(d.by), what, (d.proteins || []).join('; '), d.portion, d.homeKcal, d.supplement, d.rateSource, C.round(kibGramsOf(d), 1), d.kibbleKcal, num(d.snackKcal) + num(d.treatKcal), d.totalKcal, d.evalStatus, d.notes]);
     }
     download('chibii-meals.csv', rows.map(r => r.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\n'), 'text/csv');
   },
@@ -1340,7 +1354,7 @@ const LIVE = {
   stool: el => { S.stool[el.name] = el.value; },
   plan: el => {
     S.planEdit[el.name] = el.type === 'checkbox' ? el.checked : el.value;
-    if (el.name === 'kibbleCups') $('#plan-calc').innerHTML = planCalcHTML();
+    if (el.name === 'kibble') $('#plan-calc').innerHTML = planCalcHTML();
   },
 };
 
@@ -1370,18 +1384,19 @@ const FORMS = {
   },
   async 'settings-form'(fd, form) {
     const s = { ...S.settings };
-    for (const k of ['dailyKcalTarget', 'treatKcalAllowance', 'homeCookPct', 'kibbleKcalPerCup', 'targetWeightKg']) s[k] = num(fd.get(k));
+    for (const k of ['dailyKcalTarget', 'treatKcalAllowance', 'homeCookPct', 'kibbleKcalPerKg', 'targetWeightKg']) s[k] = num(fd.get(k));
+    s.kibbleUnit = fd.get('kibbleUnit') === 'oz' ? 'oz' : 'g';
     for (const k of ['kibbleName', 'supplementProduct', 'vetTargetRange', 'healthNotes']) s[k] = fd.get(k) ?? s[k];
     s.homeCookPct = Math.min(100, Math.max(0, s.homeCookPct));
     s.mealsPerDay = 2;
-    if (s.dailyKcalTarget < 300 || s.kibbleKcalPerCup <= 0) { toast('Check the calorie numbers'); return; }
+    if (s.dailyKcalTarget < 300 || s.kibbleKcalPerKg < 1000) { toast('Check the calorie numbers'); return; }
     s.treats = [...form.querySelectorAll('.treat-edit')].map(r => ({
       name: r.querySelector('[name="treat-name"]').value.trim(),
       kcal: num(r.querySelector('[name="treat-kcal"]').value),
     })).filter(t => t.name);
     if (s.treats.some(t => ALLERGY.test(t.name))) toast('Heads up: Chibii is allergic to blueberries');
     await save({ kind: 'settings', ...settingsRec(s) }, 'Settings saved');
-    S.feed = null; S.cook = null;
+    S.feed = null; S.cook = null; S.planEdit = null;
     render();
   },
   async 'ing-form'(fd) {

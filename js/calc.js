@@ -172,10 +172,11 @@ export function dailyPlan(s) {
   const home = food * s.homeCookPct / 100;
   const kibble = food - home;
   const meals = Math.max(1, s.mealsPerDay);
+  const kcalPerG = (num(s.kibbleKcalPerKg) || 3550) / 1000;
   return {
     food, home, kibble,
-    kibbleCups: kibble / s.kibbleKcalPerCup,
-    perMeal: { home: home / meals, kibble: kibble / meals, kibbleCups: kibble / meals / s.kibbleKcalPerCup },
+    kibbleGrams: kibble / kcalPerG,
+    perMeal: { home: home / meals, kibble: kibble / meals, kibbleGrams: kibble / meals / kcalPerG },
   };
 }
 

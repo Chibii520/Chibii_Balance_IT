@@ -3,7 +3,7 @@
 A small web app for the two of you (phone and desktop) to plan Chibii's meals and work out how much
 **Balance IT Canine** each bowl needs. It also logs meals, calories, weight and stool/health.
 
-- **Diet:** about 70% of food calories home-cooked plus Balance IT, about 30% Hill's Science Diet Senior 6+ Large Breed kibble (352 kcal/cup), plus a small treat allowance.
+- **Diet:** about 70% of food calories home-cooked plus Balance IT, about 30% Hill's Science Diet Senior 6+ Large Breed kibble (3,550 kcal/kg, weighed in grams or oz), plus a small treat allowance.
 - **Calories:** 1,200 kcal/day by default (the vet's suggestion). You can change this in Settings.
 - **Weight goal:** a gentle move toward 28 kg (the vet's range is 28–29 kg).
 - **Recipes:** 10 recipes generated with the Balance IT recipe builder for Chibii's profile. You can add more of your own.
@@ -110,7 +110,7 @@ It then opens like an app. Sign in once on each device.
 | Breakfast / Dinner | **Plan → Add to today's meal** (or **Feed**) | Feed opens pre-filled from today's plan. Adjust to what he actually ate (a batch portion also tells you how many grams of the mixed batch to weigh), check the Balance IT grams, and save. Without a plan, quick-add a batch or recipe, or enter the ingredients. |
 | Snacks | **Feed → Snack** | List each extra with a description and estimated kcal, or tap a saved quick-pick. |
 | After a walk | **Health** | Log the stool: consistency (picked from plain descriptions, or "not sure"), colour, mucus, blood, effort, optional photo. Red flags are highlighted, and each entry shows what he ate in the previous 36 h. |
-| Settings | **⚙️ (top right)** | Calorie target, kibble, snack quick-picks, custom ingredients, health notes. |
+| Settings | **⚙️ (top right)** | Calorie target, kibble (kcal/kg, grams or oz), snack quick-picks, custom ingredients, health notes. |
 | Any time | **Today / Trends** | Calories against target (14/30-day chart and averages), day-by-day history, and occasional weigh-ins. |
 
 **Tips**

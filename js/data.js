@@ -246,7 +246,8 @@ export const DEFAULT_SETTINGS = {
   mealsPerDay: 2,             // breakfast + dinner
   kibbleName: "Hill's Science Diet Senior Adult 6+ Large Breed (chicken meal, barley & rice)",
   kibbleKcalPerCup: 352,
-  kibbleGramsPerCup: null,    // optional: weigh one level cup to log kibble in grams
+  kibbleKcalPerKg: 3550,      // Hill's label: 3,550 kcal/kg (352 kcal per 8 oz cup, about 99 g)
+  kibbleUnit: 'g',            // 'g' | 'oz' for weighing kibble
   supplementProduct: 'canine', // 'canine' | 'canine_plus' (Plus = 1.14x the Canine amount)
   startWeightKg: 31.05,
   targetWeightKg: 28,
