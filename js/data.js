@@ -266,7 +266,7 @@ export const DEFAULT_SETTINGS = {
   mixerName: 'Raw Dynamic freeze-dried duck', // complete & balanced topper, so no Balance IT
   mixerKcalPerKg: 4959,       // label (calculated ME): 4,959 kcal/kg; protein 44%, fat 34%
   addons: {
-    grizzly: { breakfast: 1, dinner: 0, tspPerPump: 0.7 }, // label: one pump stroke = approx. 0.7 tsp
+    grizzly: { breakfast: 1, dinner: 1, tspPerPump: 0.7 }, // label: one pump stroke = approx. 0.7 tsp
     dasuquin: { breakfast: 1, dinner: 0, kcalPerChew: 25 }, // kcal per chew not on the label: estimate
   },
   supplementProduct: 'canine', // 'canine' | 'canine_plus' (Plus = 1.14x the Canine amount)
