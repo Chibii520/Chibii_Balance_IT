@@ -44,7 +44,7 @@ Balance IT reports for each recipe to within about 1%.
 - **Salmon on its own failed Balance IT's check** (too much vitamin D), so the salmon recipe mixes salmon with chicken.
 - **Every recipe includes a small, measured amount of oil.** This isn't cooking fat: it supplies essential fatty acids. If you leave it out, the recipe is no longer balanced. Boil the meat and drain its fat, then add the measured oil. Lowest-oil options: *Chicken: least added oil* and *Turkey & rice: low added oil*.
 - **Turkey is marked Occasional.** In Jan 2025 a vet suggested removing turkey during a GI flare.
-- Some recipes call for a fraction of a Nordic Naturals Ultimate Omega 2X softgel. Ask your vet before swapping in Chibii's usual salmon oil.
+- The recipes' fish oil (a fraction of a Nordic Naturals softgel) is replaced in this app by Chibii's Grizzly oil, given as pumps. Fish oil doesn't change the Balance IT amount, so recipes still count as exact without it; omega-3 is tracked per day instead. Worth confirming the swap with your vet.
 
 ---
 
@@ -108,6 +108,7 @@ It then opens like an app. Sign in once on each device.
 | Weekend / any time | **Plan** | Plan breakfast and dinner for the week: quick-add a cooked batch or recipe, then change ingredients as needed. "Also use for the rest of this week" copies a meal to the empty days. Each plan shows its Balance IT amount. |
 | Cooking day | **Cook** | Optionally quick-add a recipe, then set the ingredients to what you actually cooked (add/remove rows, several proteins or veggies are fine). Enter cooked grams and save the batch. |
 | Breakfast / Dinner | **Plan → Add to today's meal** (or **Feed**) | Feed opens pre-filled from today's plan. Adjust to what he actually ate (a batch portion also tells you how many grams of the mixed batch to weigh), check the Balance IT grams, and save. Without a plan, quick-add a batch or recipe, or enter the ingredients. |
+| Every meal | **Feed → Add-ons** | Grizzly omega-3 pumps and the Dasuquin chew are pre-filled from your routine (set in Settings). Their calories are taken out of the meal budget, and Today shows the day's omega-3 (EPA+DHA) against what Balance IT's recipes include and the NRC safe upper limit. The duck mixer (Raw Dynamic, 4,959 kcal/kg, complete & balanced) is logged in grams next to the kibble. |
 | Snacks | **Feed → Snack** | List each extra with a description and estimated kcal, or tap a saved quick-pick. |
 | After a walk | **Health** | Log the stool: consistency (picked from plain descriptions, or "not sure"), colour, mucus, blood, effort, optional photo. Red flags are highlighted, and each entry shows what he ate in the previous 36 h. |
 | Settings | **⚙️ (top right)** | Calorie target, kibble (kcal/kg, grams or oz), snack quick-picks, custom ingredients, health notes. |

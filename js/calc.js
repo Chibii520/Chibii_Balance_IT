@@ -1,4 +1,4 @@
-import { INGREDIENTS, RECIPES, AAFCO_PER_1000, LA_TARGET_PER_1000 } from './data.js';
+import { INGREDIENTS, RECIPES, AAFCO_PER_1000, LA_TARGET_PER_1000, ADDONS } from './data.js';
 
 export const round = (n, d = 0) => {
   if (n == null || !isFinite(n)) return 0;
@@ -91,8 +91,8 @@ export function evaluateMix(items, settings, { templateId = null, customRecipes 
   const rows = items.filter(i => i.key && num(i.grams) > 0).map(i => [i.key, num(i.grams)]);
   const kcal = itemsKcal(rows, settings);
   const macros = itemsMacros(rows, settings);
-  let la = 0;
-  for (const [k, g] of rows) la += (ingredient(k, settings)?.la || 0) * g / 100;
+  let la = 0, epaDha = 0;
+  for (const [k, g] of rows) { la += (ingredient(k, settings)?.la || 0) * g / 100; epaDha += (ingredient(k, settings)?.epaDha || 0) * g * 10; }
   const per1000 = x => (kcal > 0 ? (x / kcal) * 1000 : 0);
   const pct = {
     p: kcal ? macros.protein * 4 / kcal * 100 : 0,
@@ -133,7 +133,7 @@ export function evaluateMix(items, settings, { templateId = null, customRecipes 
   }
 
   // 3) Safety checks on what Balance IT Canine doesn't supply
-  if (kcal <= 0) return { kcal: 0, rows, macros, pct, la, rate, rateSource, supplement: 0, checks: [], status: 'ok', suggestOil: 0, template };
+  if (kcal <= 0) return { kcal: 0, rows, macros, pct, la, epaDha, rate, rateSource, supplement: 0, checks: [], status: 'ok', suggestOil: 0, template };
   if (!proteins.length) flag('off', 'Add a protein (meat or fish).');
   const protein1000 = per1000(macros.protein);
   if (proteins.length && protein1000 < AAFCO_PER_1000.protein) flag('off', `Too little protein (${round(protein1000)} g per 1000 kcal; minimum ${AAFCO_PER_1000.protein}). Add meat or cut back rice.`);
@@ -159,7 +159,7 @@ export function evaluateMix(items, settings, { templateId = null, customRecipes 
   }
 
   return {
-    kcal, rows, macros, pct, la, la1000, rate, rateSource, template,
+    kcal, rows, macros, pct, la, la1000, epaDha, rate, rateSource, template,
     supplement: rate * kcal, checks, status, suggestOil,
   };
 }
@@ -167,14 +167,49 @@ export function evaluateMix(items, settings, { templateId = null, customRecipes 
 const num = v => { const n = parseFloat(v); return isFinite(n) ? n : 0; };
 const fmt1 = n => round(n, 1);
 
+// ---- daily add-ons (fish oil pumps, joint chew) ----
+export function addonInfo(key, s) {
+  const a = ADDONS[key];
+  if (!a) return null;
+  const cfg = { ...(s?.addons?.[key] || {}) };
+  if (key === 'grizzly') {
+    const tsp = 1 / (num(cfg.pumpsPerTsp) || 2.5);
+    return { key, ...a, kcal: a.kcalPerTsp * tsp, epaDha: a.epaDhaPerTsp * tsp };
+  }
+  return { key, ...a, kcal: num(cfg.kcalPerChew), epaDha: a.epaDha || 0 };
+}
+export const ADDON_KEYS = Object.keys(ADDONS);
+export function addonDefaults(s, mealType) {
+  const mt = String(mealType || '').toLowerCase();
+  return Object.fromEntries(ADDON_KEYS.map(k => [k, num(s?.addons?.[k]?.[mt])]));
+}
+export function addonTotals(qty, s) {
+  let kcal = 0, epaDha = 0;
+  for (const k of ADDON_KEYS) { const i = addonInfo(k, s), q = num(qty?.[k]); kcal += i.kcal * q; epaDha += i.epaDha * q; }
+  return { kcal, epaDha };
+}
+export function addonDailyKcal(s) {
+  return addonTotals(addonDefaults(s, 'breakfast'), s).kcal + addonTotals(addonDefaults(s, 'dinner'), s).kcal;
+}
+// EPA+DHA (mg) per kcal of home-cooked food that Balance IT's recipes include via their fish oil.
+export function omegaAimPerKcal(s) {
+  const vals = RECIPES.map(r => {
+    const kc = recipeKcal(r, s);
+    const mg = r.items.reduce((a, [k, g]) => a + (ingredient(k, s)?.epaDha || 0) * g * 10, 0);
+    return kc > 0 && mg > 0 ? mg / kc : 0;
+  }).filter(Boolean);
+  return vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : 0.4;
+}
+
 export function dailyPlan(s) {
-  const food = Math.max(0, s.dailyKcalTarget - s.treatKcalAllowance);
+  const addons = addonDailyKcal(s);
+  const food = Math.max(0, s.dailyKcalTarget - s.treatKcalAllowance - addons);
   const home = food * s.homeCookPct / 100;
   const kibble = food - home;
   const meals = Math.max(1, s.mealsPerDay);
   const kcalPerG = (num(s.kibbleKcalPerKg) || 3550) / 1000;
   return {
-    food, home, kibble,
+    food, home, kibble, addons,
     kibbleGrams: kibble / kcalPerG,
     perMeal: { home: home / meals, kibble: kibble / meals, kibbleGrams: kibble / meals / kcalPerG },
   };
@@ -215,6 +250,7 @@ export function evaluate(recipe, actualItems, settings) {
   for (const [key, g] of recipe.items) {
     const ing = ingredient(key, settings);
     const role = ing?.role || 'other';
+    if (role === 'fishoil') continue; // given separately (Grizzly pumps); tracked per day as EPA+DHA
     const expected = g * k;
     const actual = actualMap.get(key) || 0;
     const dev = expected > 0 ? actual / expected - 1 : 0;
@@ -235,6 +271,7 @@ export function evaluate(recipe, actualItems, settings) {
   for (const [key, g] of actualMap) {
     if (g > 0 && !recipe.items.some(([k2]) => k2 === key)) {
       const ing = ingredient(key, settings);
+      if (ing?.role === 'fishoil') continue;
       issues.push({ key, level: 'caution', text: `${ing?.short || key} is not part of this Balance IT recipe.` });
       bump('caution');
     }

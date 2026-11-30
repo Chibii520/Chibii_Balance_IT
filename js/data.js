@@ -90,13 +90,14 @@ export const INGREDIENTS = {
   olive_oil: { name: 'Olive oil', short: 'Olive oil', role: 'oil', kcal: 884, protein: 0, fat: 100, carb: 0, la: 9.8, tip: 'Low in linoleic acid; corn oil does the job with less oil.' },
   fish_oil: {
     name: 'Fish oil (Nordic Naturals Ultimate Omega 2X softgel contents)', short: 'Fish oil (softgel)',
-    role: 'fishoil', kcal: 900, protein: 0, fat: 100, carb: 0, la: 1.5, gramsPerSoftgel: 1.39,
-    tip: 'Balance IT picked this product (~1.39 g oil per softgel).',
+    role: 'fishoil', kcal: 900, protein: 0, fat: 100, carb: 0, la: 1.5, gramsPerSoftgel: 1.39, epaDha: 72,
+    tip: 'Balance IT picked this product (~1.39 g oil, ~1,000 mg EPA+DHA per softgel). This app uses Chibii\'s Grizzly oil instead, logged as pumps under Add-ons.',
   },
   salmon_oil: {
-    name: "Salmon oil (Chibii's usual pump)", short: 'Salmon oil',
-    role: 'fishoil', kcal: 900, protein: 0, fat: 100, carb: 0, la: 1.5,
-    tip: 'About 4.5 g per teaspoon. Count it here only if you mix it into the food.',
+    name: 'Grizzly Wild Alaskan Omega-3 (pollock & salmon oil)', short: 'Grizzly omega-3 oil',
+    // Label, per tsp (~4.54 g): 37 kcal, crude fat 93%, EPA 540 mg + DHA 275 mg, omega-6 64 mg; 8,142 kcal/kg
+    role: 'fishoil', kcal: 814, protein: 0, fat: 93, carb: 0, la: 1.4, epaDha: 18,
+    tip: 'Usually logged as pumps under Add-ons. Only add it here (in grams, ~4.5 g per tsp) if you mix it into a batch, and then skip the pumps.',
   },
 };
 
@@ -238,6 +239,20 @@ export const STOOL_OPTIONS = {
   extras: [['worms', 'Worms or rice-like segments'], ['foreign', 'Grass / foreign material'], ['undigested', 'Undigested food'], ['smell', 'Unusually bad smell']],
 };
 
+// Daily add-ons given with meals. Values from the product labels.
+export const ADDONS = {
+  grizzly: {
+    name: 'Grizzly Omega-3 (pollock & salmon oil)', short: 'Grizzly oil', unit: 'pump', units: 'pumps', step: 0.5,
+    kcalPerTsp: 37, epaDhaPerTsp: 815, // label: 37 kcal ME/tsp; EPA 540 + DHA 275 mg/tsp
+  },
+  dasuquin: {
+    name: 'Dasuquin with MSM (large dog soft chew)', short: 'Dasuquin', unit: 'chew', units: 'chews', step: 1,
+    epaDha: 75, // label per chew: EPA+DHA 75 mg (glucosamine 900, MSM 800, chondroitin 350 mg)
+  },
+};
+// NRC 2006 safe upper limit for EPA+DHA in adult dogs: 2.8 g per 1000 kcal eaten.
+export const EPA_DHA_SUL_PER_KCAL = 2.8;
+
 export const DEFAULT_SETTINGS = {
   petName: 'Chibii',
   dailyKcalTarget: 1200,      // vet guidance Nov 2026: ~1,200 kcal/day, adjust for activity
@@ -248,6 +263,12 @@ export const DEFAULT_SETTINGS = {
   kibbleKcalPerCup: 352,
   kibbleKcalPerKg: 3550,      // Hill's label: 3,550 kcal/kg (352 kcal per 8 oz cup, about 99 g)
   kibbleUnit: 'g',            // 'g' | 'oz' for weighing kibble
+  mixerName: 'Raw Dynamic freeze-dried duck', // complete & balanced topper, so no Balance IT
+  mixerKcalPerKg: 4959,       // label (calculated ME): 4,959 kcal/kg; protein 44%, fat 34%
+  addons: {
+    grizzly: { breakfast: 1, dinner: 0, pumpsPerTsp: 2.5 }, // pump size not on the label: measure it in Settings
+    dasuquin: { breakfast: 1, dinner: 0, kcalPerChew: 25 }, // kcal per chew not on the label: estimate
+  },
   supplementProduct: 'canine', // 'canine' | 'canine_plus' (Plus = 1.14x the Canine amount)
   startWeightKg: 31.05,
   targetWeightKg: 28,
