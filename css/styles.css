@@ -300,3 +300,7 @@ li.item details > .btn-row { margin: 0 0 .6rem; }
 .slot:not(.set) .slot-t { color: var(--primary); }
 .slot-s { font-size: .72rem; color: var(--muted); }
 .plan-edit { background: var(--surface-2); border-radius: 12px; padding: .75rem; margin: .1rem 0 .4rem; }
+.match { border: 1px solid var(--line); border-radius: 12px; padding: .7rem .8rem; margin-top: .6rem; }
+.match.best { border: 2px solid var(--primary); background: var(--primary-soft); }
+.match .card-head { margin-bottom: .2rem; }
+.match-notes { margin: .2rem 0; padding-left: 1.1rem; }

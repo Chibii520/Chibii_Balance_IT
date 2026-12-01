@@ -1,6 +1,6 @@
-import { INGREDIENTS, INGREDIENT_GROUPS, TIER_LABEL, STOOL_SCORES, STOOL_OPTIONS, DEFAULT_SETTINGS, EPA_DHA_SUL_PER_KCAL } from './data.js?v=20261201';
-import * as C from './calc.js?v=20261201';
-import { initStore, store, loadSettings } from './store.js?v=20261201';
+import { INGREDIENTS, INGREDIENT_GROUPS, TIER_LABEL, STOOL_SCORES, STOOL_OPTIONS, DEFAULT_SETTINGS, EPA_DHA_SUL_PER_KCAL } from './data.js?v=20261201b';
+import * as C from './calc.js?v=20261201b';
+import { initStore, store, loadSettings } from './store.js?v=20261201b';
 
 // ---------------- helpers ----------------
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -747,9 +747,58 @@ AFTER.plan = () => {
 };
 
 // ---------- RECIPE BUILDER ----------
-const recipeTabs = cur => `<div class="seg tabs-seg">${[['recipe', 'Build'], ['recipes', 'Balance IT recipes'], ['cook', 'Cook a batch']].map(([t, l]) => `<button data-action="go" data-tab="${t}" aria-pressed="${cur === t}">${l}</button>`).join('')}</div>`;
+const recipeTabs = cur => `<div class="seg tabs-seg">${[['recipe', 'Find / build'], ['recipes', 'All recipes'], ['cook', 'Cook a batch']].map(([t, l]) => `<button data-action="go" data-tab="${t}" aria-pressed="${cur === t}">${l}</button>`).join('')}</div>`;
 function initBuild() {
-  S.build = { proteins: ['chicken_breast_stewed'], carbs: ['rice_white_cooked'], veg: ['carrots_boiled', 'green_beans_boiled'], oil: 'corn_oil', style: 'lean' };
+  S.build = { mode: 'match', proteins: [], carbs: [], veg: [], oil: 'corn_oil', style: 'lean' };
+}
+// Per-meal / per-day amounts of a saved Balance IT recipe at Chibii's current portion.
+function recipeAmountsHTML(r) {
+  const s = S.settings, p = plan();
+  const day = C.scaleRecipe(r, p.home, s), meal = C.scaleRecipe(r, p.perMeal.home, s);
+  const rows = day.items.map((i, idx) => ({ ...i, m: meal.items[idx].grams })).filter(i => ing(i.key)?.role !== 'fishoil');
+  return `<div class="table-wrap"><table>
+      <tr><th>Cooked ingredient</th><th class="r">per meal</th><th class="r">per day</th></tr>
+      ${rows.map(i => `<tr><td>${esc(ing(i.key)?.short || i.key)}</td><td class="r">${gr(i.m)} g</td><td class="r">${gr(i.grams)} g</td></tr>`).join('')}
+      <tr><th>${esc(productLabel())}</th><th class="r">${fmt(meal.supplement, 2)} g</th><th class="r">${fmt(day.supplement, 2)} g</th></tr>
+    </table></div>`;
+}
+// "Match" mode: the saved Balance IT recipes closest to what's on hand.
+function matchOutHTML() {
+  const b = S.build;
+  const keys = [...b.proteins, ...b.carbs, ...b.veg];
+  if (!keys.length) return '<p class="muted">Tap the ingredients you have, and the closest Balance IT recipes appear here.</p>';
+  const ranked = C.rankRecipes(keys, custom(), S.settings).slice(0, 3);
+  const names = ks => ks.map(k => esc(ing(k)?.short || k)).join(', ');
+  if (!ranked.length) {
+    const prot = b.proteins.map(k => ing(k)?.short || k).join(' + ');
+    return `<p>No saved Balance IT recipe uses ${esc(prot)} yet.</p>
+      <div class="btn-row"><button class="btn primary" data-action="build-mode" data-v="custom">Make a custom recipe instead</button></div>
+      <p class="small muted">Or build it at <a href="https://balance.it/recipes" target="_blank" rel="noopener">balance.it</a> and save it under <em>All Balance IT recipes</em>, so it can be matched next time.</p>`;
+  }
+  const missing = ranked[0].notIn;
+  const tip = missing.length
+    ? `<div class="alert info small">No saved Balance IT recipe uses ${names(missing)}. For a recipe with exactly your ingredients:
+        <div class="btn-row"><button class="btn small" data-action="build-mode" data-v="custom">Make a custom recipe</button></div></div>`
+    : !b.proteins.length ? '<p class="small muted">Add a protein for a closer match.</p>' : '';
+  return `<h3>Closest Balance IT recipes</h3>${tip}${ranked.map((m, i) => {
+    const r = m.recipe, same = !m.notIn.length && !m.extra.length && !m.swaps.length;
+    const notes = [
+      m.covered.length ? `<li>✓ Has ${names(m.covered)}</li>` : '',
+      ...m.swaps.map(([a, c]) => `<li>Uses ${esc(ing(c)?.short || c)} instead of ${esc(ing(a)?.short || a)}</li>`),
+      m.extra.length ? `<li>Also uses ${names(m.extra)}</li>` : '',
+      m.notIn.length ? `<li>Doesn't use ${names(m.notIn)}</li>` : '',
+    ].filter(Boolean).join('');
+    return `<div class="match${i === 0 ? ' best' : ''}">
+      <div class="card-head"><strong>${esc(r.title)}</strong><span class="badge ${esc(r.tier)}">${i === 0 ? 'Best match' : esc(TIER_LABEL[r.tier] || r.tier)}</span></div>
+      <ul class="small match-notes">${notes}</ul>
+      ${same ? '' : `<p class="small muted">Follow the recipe as written for Balance IT's exact amount. Leaving something out or adding something makes it an estimate.</p>`}
+      ${more('Amounts', recipeAmountsHTML(r), { key: 'match-' + r.id, open: i === 0 })}
+      <div class="btn-row">
+        <button class="btn small ${i === 0 ? 'primary' : ''}" data-action="recipe-feed" data-id="${esc(r.id)}">Feed this meal</button>
+        <button class="btn small" data-action="cook-this" data-id="${esc(r.id)}">Cook a batch</button>
+      </div>
+    </div>`;
+  }).join('')}`;
 }
 const BUILD_GROUPS = [['proteins', 'protein', 'Protein', 'pick 1 or 2'], ['carbs', 'carb', 'Starch', 'optional'], ['veg', 'veg', 'Veggies', 'optional'], ['oil', 'oil', 'Oil', 'for essential fat']];
 // Per-day amounts for the picked ingredients: a saved Balance IT recipe if one uses exactly these, else the builder.
@@ -800,23 +849,25 @@ function buildOutHTML() {
 
 VIEWS.recipe = () => {
   if (!S.build) initBuild();
-  const b = S.build;
+  const b = S.build, match = b.mode !== 'custom';
   const all = { ...INGREDIENTS, ...(S.settings.customIngredients || {}) };
   const group = ([gk, role, label, hint]) => {
     const opts = Object.entries(all).filter(([, v]) => (v.role || 'other') === role);
     const on = k => (gk === 'oil' ? b.oil === k : b[gk].includes(k));
-    return `<div class="field"><label>${label} <span class="muted small">${hint}</span></label><div class="seg">${opts.map(([k, v]) =>
+    return `<div class="field"><label>${label} <span class="muted small">${match && gk === 'proteins' ? 'pick 1 or 2' : hint}</span></label><div class="seg">${opts.map(([k, v]) =>
       `<button data-action="build-toggle" data-g="${gk}" data-k="${esc(k)}" aria-pressed="${on(k)}">${esc(v.short || v.name)}${/turkey/i.test(k) ? ' <span class="small">(occasional)</span>' : ''}</button>`).join('')}</div></div>`;
   };
   return `
   ${recipeTabs('recipe')}
   <section class="card">
-    <h2>Build a recipe</h2>
-    <p class="small muted">Pick ingredients; the app works out the cooked grams and the Balance IT amount, like Balance IT's own builder.</p>
-    ${BUILD_GROUPS.map(group).join('')}
-    <div class="field" style="margin:0"><label>Style</label><div class="seg">${Object.entries(C.BUILD_STYLES).map(([k, v]) => `<button data-action="build-style" data-v="${k}" aria-pressed="${b.style === k}">${v.label}</button>`).join('')}</div></div>
+    <div class="seg" style="margin-bottom:.75rem">${[['match', 'Match a Balance IT recipe'], ['custom', 'Custom recipe']].map(([k, l]) => `<button data-action="build-mode" data-v="${k}" aria-pressed="${(match ? 'match' : 'custom') === k}">${l}</button>`).join('')}</div>
+    <p class="small muted">${match ? 'Tap what you have (e.g. beef, white rice, carrots) and the app finds the closest saved Balance IT recipe, with its exact amounts.'
+      : 'Any mix you like: the app works out cooked grams, oil and the Balance IT amount the way Balance IT balances Chibii\'s recipes (an estimate).'}</p>
+    ${BUILD_GROUPS.filter(g => !match || g[0] !== 'oil').map(group).join('')}
+    ${match ? `<div class="btn-row" style="margin:0">${b.proteins.length + b.carbs.length + b.veg.length ? '<button class="btn small" data-action="build-clear">Clear picks</button>' : ''}</div>`
+      : `<div class="field" style="margin:0"><label>Style</label><div class="seg">${Object.entries(C.BUILD_STYLES).map(([k, v]) => `<button data-action="build-style" data-v="${k}" aria-pressed="${b.style === k}">${v.label}</button>`).join('')}</div></div>`}
   </section>
-  <section class="card" id="build-out">${buildOutHTML()}</section>`;
+  <section class="card" id="build-out">${match ? matchOutHTML() : buildOutHTML()}</section>`;
 };
 
 VIEWS.recipes = () => {
@@ -835,11 +886,7 @@ VIEWS.recipes = () => {
       <div class="card-head"><h3>${esc(r.title)}</h3><span class="badge ${esc(r.tier)}">${esc(TIER_LABEL[r.tier] || r.tier)}</span></div>
       <p class="small">${rows.map(i => esc(ing(i.key)?.short || i.key)).join(' · ')}</p>
       ${r.note ? `<p class="small muted">${esc(r.note)}</p>` : ''}
-      ${more('Amounts', `<div class="table-wrap"><table>
-        <tr><th>Cooked ingredient</th><th class="r">per meal</th><th class="r">per day</th></tr>
-        ${rows.map(i => `<tr><td>${esc(ing(i.key)?.short || i.key)}</td><td class="r">${gr(i.m)} g</td><td class="r">${gr(i.grams)} g</td></tr>`).join('')}
-        <tr><th>${esc(productLabel())}</th><th class="r">${fmt(meal.supplement, 2)} g</th><th class="r">${fmt(day.supplement, 2)} g</th></tr>
-      </table></div>
+      ${more('Amounts', `${recipeAmountsHTML(r)}
       <p class="small muted">${r.macroPct ? `Protein ${r.macroPct.p}% · fat ${r.macroPct.f}% · carb ${r.macroPct.c}% of calories. ` : ''}${r.balanceItId ? `<a href="https://balance.it/recipe/${encodeURIComponent(r.balanceItId)}" target="_blank" rel="noopener">Balance IT source</a>` : ''}</p>`, { key: 'amt-' + r.id })}
       <div class="btn-row">
         <button class="btn small primary" data-action="recipe-feed" data-id="${esc(r.id)}">Feed this meal</button>
@@ -950,8 +997,8 @@ VIEWS.health = () => {
       <div class="field"><label>Going</label>${seg('effort', STOOL_OPTIONS.effort)}</div>
       <div class="field"><label>Anything else</label><div class="seg">${STOOL_OPTIONS.extras.map(([v, l]) => `<button data-action="stool-extra" data-v="${v}" aria-pressed="${st.extras.includes(v)}">${esc(l)}</button>`).join('')}</div></div>`, { key: 'stool-more' })}
     ${more('Photo & time', `
-      <div class="field"><label for="s-photo">Photo (optional, kept private)</label>
-        <input id="s-photo" type="file" accept="image/*" capture="environment" data-action-change="stool-photo">
+      <div class="field"><label for="s-photo">Photo: take one or choose from your library (optional, kept private)</label>
+        <input id="s-photo" type="file" accept="image/*" data-action-change="stool-photo">
         ${st.preview ? `<img class="thumb big" src="${esc(st.preview)}" alt="preview">` : ''}
       </div>
       <div class="field"><label for="s-time">When</label><input id="s-time" type="datetime-local" name="time" value="${esc(st.time)}" data-live="stool"></div>`, { key: 'stool-photo', open: !!st.preview })}
@@ -991,13 +1038,24 @@ VIEWS.health = () => {
 };
 
 async function compressImage(file, maxDim) {
-  const bmp = await createImageBitmap(file);
-  const scale = Math.min(1, maxDim / Math.max(bmp.width, bmp.height));
+  let src;
+  try { src = await createImageBitmap(file); } catch {
+    src = await new Promise((res, rej) => {
+      const img = new Image();
+      img.onload = () => res(img);
+      img.onerror = () => rej(new Error("This photo's format can't be read here. Try another photo, or take one with the camera."));
+      img.src = URL.createObjectURL(file);
+    });
+  }
+  const w = src.naturalWidth || src.width, h = src.naturalHeight || src.height;
+  const scale = Math.min(1, maxDim / Math.max(w, h));
   const canvas = document.createElement('canvas');
-  canvas.width = Math.round(bmp.width * scale);
-  canvas.height = Math.round(bmp.height * scale);
-  canvas.getContext('2d').drawImage(bmp, 0, 0, canvas.width, canvas.height);
-  return new Promise(res => canvas.toBlob(res, 'image/jpeg', 0.72));
+  canvas.width = Math.round(w * scale);
+  canvas.height = Math.round(h * scale);
+  canvas.getContext('2d').drawImage(src, 0, 0, canvas.width, canvas.height);
+  const blob = await new Promise(res => canvas.toBlob(res, 'image/jpeg', 0.72));
+  if (!blob) throw new Error('Could not process the photo');
+  return blob;
 }
 
 // ---------- TRENDS ----------
@@ -1230,6 +1288,13 @@ const ACTIONS = {
     render();
   },
   'build-style': el => { S.build.style = el.dataset.v; render(); },
+  'build-mode': el => {
+    const b = S.build;
+    b.mode = el.dataset.v;
+    if (b.mode === 'custom' && !b.proteins.length) b.proteins = ['chicken_breast_stewed'];
+    render();
+  },
+  'build-clear': () => { Object.assign(S.build, { proteins: [], carbs: [], veg: [] }); render(); },
   'build-feed': () => {
     const res = buildResult();
     if (!res) return;

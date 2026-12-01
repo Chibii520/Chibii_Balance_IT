@@ -10,10 +10,14 @@ A small web app for the two of you (phone and desktop) to plan Chibii's meals an
 
 ---
 
-## Recipe builder (Recipe tab → Build)
+## Finding or building a recipe (Recipe tab → Find / build)
 
-Pick a protein (or two), a starch, veggies, an oil and a style. The app gives cooked grams per meal and per day,
-plus the Balance IT amount, the same way Balance IT's own builder does:
+**Match a Balance IT recipe** (the default): tap the ingredients you have, for example beef, white rice and carrots.
+The app shows the closest saved Balance IT recipes with their exact amounts. For each one it notes what it also uses
+("Also uses green beans") and what it doesn't use. If no saved recipe has an ingredient, it offers a custom recipe instead.
+
+**Custom recipe**: pick a protein (or two), a starch, veggies, an oil and a style. The app gives cooked grams per
+meal and per day, plus the Balance IT amount, the same way Balance IT's own builder does:
 
 - If the picks match one of the saved Balance IT recipes, it uses that recipe's exact amounts.
 - Otherwise it balances the mix with the pattern Balance IT used for Chibii's recipes:
@@ -122,11 +126,11 @@ It then opens like an app. Sign in once on each device.
 | When | Where | What |
 |---|---|---|
 | Weekend / any time | **Plan** | One row per day: tap Breakfast or Dinner to plan it from a batch or recipe, then change the ingredients as needed. "Also use for this week's empty…" copies it forward. |
-| Picking a recipe | **Recipe → Build** or **Balance IT recipes** | Build a recipe from ingredients (see above), or browse the saved Balance IT recipes. **Feed this meal** opens Feed already filled in. |
+| Picking a recipe | **Recipe → Find / build** or **All recipes** | Tap the ingredients you have to find the matching Balance IT recipe, build a custom one, or browse the saved recipes. **Feed this meal** opens Feed already filled in. |
 | Cooking day | **Recipe → Cook a batch** | Set the ingredients to what you actually cooked (cooked grams) and save the batch. |
 | Breakfast / Dinner | **Today → Feed** | Feed opens filled in from today's plan. Kibble (80 g), duck mixer (0 g) and Grizzly oil (1 pump) come from your routine and are shown as one line; tap **Edit** to change them. If the home-cooked food is more than 10% off the meal's calories, **Scale to … kcal** fixes it. Check the Balance IT grams and save. |
 | Snacks | **Today → + Snack or treat** | Tap a quick-pick (chicken paw, Dasuquin chew…) or type a description and estimated kcal. |
-| After a walk | **Health → Stool & symptoms** | Pick the consistency. Colour, mucus, blood and photo are one tap away. Red flags are highlighted, and each entry shows what he ate in the previous 36 h. |
+| After a walk | **Health → Stool & symptoms** | Pick the consistency. Colour, mucus, blood and a photo (take one or choose from the library) are one tap away. Red flags are highlighted, and each entry shows what he ate in the previous 36 h. |
 | Any time | **Health → Weight & calories** | Calories against target (14/30-day chart), day-by-day history, and weigh-ins. |
 | Settings | **⚙️ (top right)** | Calorie target, kibble per meal, Grizzly pumps, snack quick-picks, custom ingredients, health notes. |
 

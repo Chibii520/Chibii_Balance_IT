@@ -1,4 +1,4 @@
-import { INGREDIENTS, RECIPES, AAFCO_PER_1000, LA_TARGET_PER_1000, ADDONS } from './data.js?v=20261201';
+import { INGREDIENTS, RECIPES, AAFCO_PER_1000, LA_TARGET_PER_1000, ADDONS } from './data.js?v=20261201b';
 
 export const round = (n, d = 0) => {
   if (n == null || !isFinite(n)) return 0;
@@ -401,4 +401,34 @@ export function matchingRecipe(keys, style, customRecipes = [], settings) {
   };
   const best = cands.map(r => ({ r, d: Math.abs(carbPctOf(r) - st.carbPct) })).sort((a, b) => a.d - b.d)[0];
   return best.d <= 6 ? best.r : null;
+}
+
+// Rank the saved Balance IT recipes by how well they fit the ingredients someone has on hand.
+// Oils are ignored (Balance IT picks the oil). Proteins count as the same if they share a
+// Balance IT protein family (e.g. 90% and 95% lean beef). A recipe must share a picked protein.
+export function rankRecipes(keys, customRecipes = [], settings) {
+  const I = k => ingredient(k, settings);
+  const fam = k => (I(k)?.role === 'protein' ? (I(k).rateRef || k) : k);
+  const food = k => I(k) && !['oil', 'fishoil'].includes(I(k).role);
+  const picked = [...new Set(keys)].filter(food);
+  if (!picked.length) return [];
+  const pickedProt = new Set(picked.filter(k => I(k).role === 'protein').map(fam));
+  const out = [];
+  for (const r of allRecipes(customRecipes)) {
+    const rk = [...new Set(r.items.map(([k]) => k))].filter(food);
+    const rProt = new Set(rk.filter(k => I(k).role === 'protein').map(fam));
+    const protHit = [...pickedProt].filter(f => rProt.has(f)).length;
+    if (pickedProt.size && !protHit) continue;
+    const has = k => rk.includes(k) || (I(k).role === 'protein' && rProt.has(fam(k)));
+    const covered = picked.filter(has);
+    const notIn = picked.filter(k => !has(k));
+    const extra = rk.filter(k => !picked.includes(k) && !(I(k).role === 'protein' && pickedProt.has(fam(k))));
+    const swaps = picked.filter(k => I(k).role === 'protein' && !rk.includes(k) && rProt.has(fam(k)))
+      .map(k => [k, rk.find(x => fam(x) === fam(k))]);
+    const exactProt = protHit === pickedProt.size && protHit === rProt.size;
+    const score = (exactProt ? 100 : 0) + protHit * 20 + covered.length * 10 - notIn.length * 6 - extra.length * 3
+      - swaps.length * 2 - (r.tier === 'occasional' ? 2 : 0);
+    out.push({ recipe: r, covered, notIn, extra, swaps, exactProt, score });
+  }
+  return out.sort((a, b) => b.score - a.score);
 }
