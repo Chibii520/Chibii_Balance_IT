@@ -253,6 +253,26 @@ export const ADDONS = {
 // NRC 2006 safe upper limit for EPA+DHA in adult dogs: 2.8 g per 1000 kcal eaten.
 export const EPA_DHA_SUL_PER_KCAL = 2.8;
 
+// Dog-safe fruit snacks. kcal per 100 g raw from USDA FoodData Central (SR Legacy; fdc = food id).
+// g = a suggested snack portion for a ~30 kg dog; serving = what that looks like.
+// Left out on purpose: blueberries (Chibii is allergic), cranberries (same plant genus as blueberries),
+// grapes/raisins/currants (toxic), cherries (pits), avocado.
+export const FRUITS = {
+  apple:      { name: 'Apple',       kcal100: 52, g: 30, serving: '3 thin slices',        prep: 'No core or seeds', fdc: 171688 },
+  banana:     { name: 'Banana',      kcal100: 89, g: 30, serving: '3 coins',              prep: 'Peeled; sugary, so small amounts', fdc: 173944 },
+  strawberry: { name: 'Strawberries', kcal100: 32, g: 36, serving: '3 medium berries',   prep: 'Stems off, cut up', fdc: 167762 },
+  watermelon: { name: 'Watermelon',  kcal100: 30, g: 50, serving: '3–4 small cubes',      prep: 'No seeds or rind', fdc: 167765 },
+  cantaloupe: { name: 'Cantaloupe',  kcal100: 34, g: 50, serving: '3–4 small cubes',      prep: 'No seeds or rind', fdc: 169092 },
+  honeydew:   { name: 'Honeydew',    kcal100: 36, g: 50, serving: '3–4 small cubes',      prep: 'No seeds or rind', fdc: 169911 },
+  pear:       { name: 'Pear',        kcal100: 57, g: 30, serving: '3 thin slices',        prep: 'No core, seeds or stem', fdc: 169118 },
+  mango:      { name: 'Mango',       kcal100: 60, g: 30, serving: '3 small cubes',        prep: 'Peeled, no pit', fdc: 169910 },
+  pineapple:  { name: 'Pineapple',   kcal100: 50, g: 30, serving: '3 small chunks',       prep: 'Fresh, no skin or core', fdc: 169124 },
+  peach:      { name: 'Peach',       kcal100: 39, g: 30, serving: '2–3 slices',           prep: 'Fresh, no pit (the pit is toxic)', fdc: 169928 },
+  raspberry:  { name: 'Raspberries', kcal100: 52, g: 20, serving: '5 berries',            prep: 'Small amounts only', fdc: 167755 },
+  blackberry: { name: 'Blackberries', kcal100: 43, g: 20, serving: '4 berries',           prep: 'Small amounts only', fdc: 173946 },
+  orange:     { name: 'Orange',      kcal100: 47, g: 20, serving: '1–2 segments',         prep: 'Peeled, seedless; acidic, so small amounts', fdc: 169097 },
+};
+
 export const DEFAULT_SETTINGS = {
   petName: 'Chibii',
   dailyKcalTarget: 1200,      // vet guidance Nov 2026: ~1,200 kcal/day, adjust for activity

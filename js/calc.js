@@ -1,4 +1,4 @@
-import { INGREDIENTS, RECIPES, AAFCO_PER_1000, LA_TARGET_PER_1000, ADDONS } from './data.js?v=20261201b';
+import { INGREDIENTS, RECIPES, AAFCO_PER_1000, LA_TARGET_PER_1000, ADDONS } from './data.js?v=20261201c';
 
 export const round = (n, d = 0) => {
   if (n == null || !isFinite(n)) return 0;

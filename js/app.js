@@ -1,6 +1,6 @@
-import { INGREDIENTS, INGREDIENT_GROUPS, TIER_LABEL, STOOL_SCORES, STOOL_OPTIONS, DEFAULT_SETTINGS, EPA_DHA_SUL_PER_KCAL } from './data.js?v=20261201b';
-import * as C from './calc.js?v=20261201b';
-import { initStore, store, loadSettings } from './store.js?v=20261201b';
+import { INGREDIENTS, INGREDIENT_GROUPS, TIER_LABEL, STOOL_SCORES, STOOL_OPTIONS, DEFAULT_SETTINGS, EPA_DHA_SUL_PER_KCAL, FRUITS } from './data.js?v=20261201c';
+import * as C from './calc.js?v=20261201c';
+import { initStore, store, loadSettings } from './store.js?v=20261201c';
 
 // ---------------- helpers ----------------
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -495,10 +495,24 @@ function feedWith(items, templateId, label) {
   go('feed');
 }
 
+function fruitRowHTML(x, i) {
+  const fr = FRUITS[x.fruit];
+  return `<div class="snack-row">
+        <div><strong>${esc(fr.name)}</strong> <span class="muted small" id="snack-kcal-${i}">${fmt(num(x.kcal), 1)} kcal</span><div class="small muted">${esc(fr.g + ' g ≈ ' + fr.serving)} · ${esc(fr.prep)}</div></div>
+        <div class="inline"><input name="grams" type="number" inputmode="decimal" step="any" min="0" value="${esc(x.grams)}" data-live="snack" data-idx="${i}" aria-label="${esc(fr.name)} grams"><span class="unit">g</span></div>
+        <button class="icon-btn" data-action="snack-del" data-idx="${i}" aria-label="Remove">✕</button>
+      </div>`;
+}
+const fruitRow = (key, grams) => {
+  const fr = FRUITS[key], g = num(grams);
+  return { fruit: key, grams, desc: `${fr.name} (${gr(g)} g)`, kcal: C.round(g * fr.kcal100 / 100, 1) };
+};
+
 function feedCalc() {
   const f = S.feed, s = S.settings;
   if (f.mealType === 'Snack') {
-    const snacks = f.snacks.filter(x => x.desc.trim() || num(x.kcal) > 0).map(x => ({ desc: x.desc.trim() || 'Snack', kcal: num(x.kcal) }));
+    const snacks = f.snacks.filter(x => (x.fruit ? num(x.grams) > 0 : x.desc.trim() || num(x.kcal) > 0))
+      .map(x => ({ desc: x.desc.trim() || 'Snack', kcal: num(x.kcal), ...(x.fruit ? { fruit: x.fruit, grams: num(x.grams) } : {}) }));
     const snackKcal = snacks.reduce((a, x) => a + x.kcal, 0);
     return { snack: true, snacks, snackKcal, total: snackKcal, home: 0, supp: 0, kibbleKcal: 0 };
   }
@@ -555,13 +569,15 @@ VIEWS.feed = () => {
     <section class="card">
       <h3>Snacks & extras</h3>
       ${(s.treats || []).length ? `<div class="seg" style="margin-bottom:.75rem">${s.treats.map((t, i) => `<button data-action="snack-pick" data-i="${i}">+ ${esc(t.name)} <span class="muted">${fmt(t.kcal)}</span></button>`).join('')}</div>` : ''}
-      ${f.snacks.map((x, i) => `<div class="snack-row">
+      <div class="field"><select data-action-change="snack-fruit" aria-label="Add fruit"><option value="">+ Add fruit…</option>${Object.entries(FRUITS).map(([k, fr]) => `<option value="${k}">${esc(fr.name)} · ${fr.kcal100} kcal per 100 g</option>`).join('')}</select></div>
+      ${f.snacks.map((x, i) => x.fruit ? fruitRowHTML(x, i) : `<div class="snack-row">
         <input name="desc" value="${esc(x.desc)}" placeholder="What (e.g. piece of apple)" data-live="snack" data-idx="${i}" aria-label="Snack description">
         <div class="inline"><input name="kcal" type="number" inputmode="decimal" step="any" min="0" value="${esc(x.kcal)}" placeholder="est. kcal" data-live="snack" data-idx="${i}" aria-label="Estimated kcal"><span class="unit">kcal</span></div>
         <button class="icon-btn" data-action="snack-del" data-idx="${i}" aria-label="Remove">✕</button>
       </div>`).join('')}
       <div class="btn-row"><button class="btn small" data-action="snack-add">+ Add another</button></div>
-      ${more('Time, notes & calorie tips', `${timeField}${notesField}<p class="small muted">Check the pack for kcal per piece. Rough guide: a 1 cm cube of cooked chicken is ~2 kcal, a slice of apple ~5 kcal. Quick-picks are set in Settings.</p>`)}
+      ${more('Time, notes & calorie tips', `${timeField}${notesField}<p class="small muted">Check the pack for kcal per piece. Rough guide: a 1 cm cube of cooked chicken is ~2 kcal. Quick-picks are set in Settings.</p>`)}
+      ${more('About fruit', `<p class="small muted">Fruit calories are from USDA FoodData Central (raw fruit, per 100 g); weigh the fruit for the most accurate count. The suggested portions keep fruit a small part of the ${fmt(s.treatKcalAllowance)} kcal snack budget. New fruit: start with a little and watch the stool.</p><p class="small muted"><strong>Not listed on purpose:</strong> blueberries (Chibii is allergic) and cranberries (same plant family, so ask the vet first). <strong>Never give:</strong> grapes, raisins or currants (toxic), cherries, or fruit pits, seeds and cores.</p>`)}
     </section>
     <section class="card" id="feed-calc">${feedCalcHTML()}</section>
     <button class="btn primary block" data-action="feed-save">Save snack</button>`;
@@ -1555,6 +1571,17 @@ function download(name, text, type) {
 }
 
 const CHANGE = {
+  'snack-fruit': el => {
+    const key = el.value; if (!FRUITS[key]) return;
+    const existing = S.feed.snacks.find(x => x.fruit === key);
+    if (existing) Object.assign(existing, fruitRow(key, num(existing.grams) + FRUITS[key].g));
+    else {
+      const next = fruitRow(key, FRUITS[key].g);
+      const i = S.feed.snacks.findIndex(x => !x.fruit && !x.desc && !x.kcal);
+      if (i >= 0) S.feed.snacks[i] = next; else S.feed.snacks.push(next);
+    }
+    render();
+  },
   'mix-template': el => {
     if (!el.value) return;
     const scope = el.dataset.scope, d = draftOf(scope);
@@ -1600,7 +1627,13 @@ const LIVE = {
     rerenderCalc(el.dataset.scope);
   },
   snack: el => {
-    const row = S.feed.snacks[Number(el.dataset.idx)];
+    const i = Number(el.dataset.idx), row = S.feed.snacks[i];
+    if (row.fruit) {
+      Object.assign(row, fruitRow(row.fruit, el.value));
+      const k = $(`#snack-kcal-${i}`); if (k) k.textContent = `${fmt(row.kcal, 1)} kcal`;
+      $('#feed-calc').innerHTML = feedCalcHTML();
+      return;
+    }
     row[el.name] = el.value;
     delete row.pick; delete row.count; // typed by hand: no longer a quick-pick counter
     $('#feed-calc').innerHTML = feedCalcHTML();
