@@ -3,12 +3,28 @@
 A small web app for the two of you (phone and desktop) to plan Chibii's meals and work out how much
 **Balance IT Canine** each bowl needs. It also logs meals, calories, weight and stool/health.
 
-- **Diet:** about 70% of food calories home-cooked plus Balance IT, about 30% Hill's Science Diet Senior 6+ Large Breed kibble (3,550 kcal/kg, weighed in grams or oz), plus a small treat allowance.
+- **Diet:** each meal is 80 g of Hill's Science Diet Senior 6+ Large Breed kibble (3,550 kcal/kg, about 284 kcal) plus home-cooked food with Balance IT for the rest of the meal's calories (about 240 kcal), and 1 pump of Grizzly oil. There's also a small snack allowance; the Dasuquin chew is logged as a snack. Kibble per meal can be changed in Settings.
 - **Calories:** 1,200 kcal/day by default (the vet's suggestion). You can change this in Settings.
 - **Weight goal:** a gentle move toward 28 kg (the vet's range is 28–29 kg).
 - **Recipes:** 10 recipes generated with the Balance IT recipe builder for Chibii's profile. You can add more of your own.
 
 ---
+
+## Recipe builder (Recipe tab → Build)
+
+Pick a protein (or two), a starch, veggies, an oil and a style. The app gives cooked grams per meal and per day,
+plus the Balance IT amount, the same way Balance IT's own builder does:
+
+- If the picks match one of the saved Balance IT recipes, it uses that recipe's exact amounts.
+- Otherwise it balances the mix with the pattern Balance IT used for Chibii's recipes:
+  - Starch gives a set share of calories: 20% ("More meat"), 30% ("More rice & veg") or 10% ("Least oil").
+  - Veggies come to about 0.31 g per kcal of starch.
+  - The oil is the smallest amount that brings fat to about 25–30% of calories and linoleic acid to 9–12.5 g per 1000 kcal.
+  - Two proteins share the protein calories equally.
+- Check: rebuilt this way, the 8 matching Balance IT recipes come out within about 4% of Balance IT's grams. The exception is the salmon + chicken recipe, which uses 4 g less oil.
+
+**Feed this meal** opens Feed already filled in, and **Cook a batch** fills in Cook. For a custom mix the Balance IT amount
+is an estimate. To make it exact, build the same ingredients at balance.it and save them under **Make it exact with Balance IT**.
 
 ## How the supplement amount is calculated
 
@@ -105,17 +121,19 @@ It then opens like an app. Sign in once on each device.
 
 | When | Where | What |
 |---|---|---|
-| Weekend / any time | **Plan** | Plan breakfast and dinner for the week: quick-add a cooked batch or recipe, then change ingredients as needed. "Also use for the rest of this week" copies a meal to the empty days. Each plan shows its Balance IT amount. |
-| Cooking day | **Cook** | Optionally quick-add a recipe, then set the ingredients to what you actually cooked (add/remove rows, several proteins or veggies are fine). Enter cooked grams and save the batch. |
-| Breakfast / Dinner | **Plan → Add to today's meal** (or **Feed**) | Feed opens pre-filled from today's plan. Adjust to what he actually ate (a batch portion also tells you how many grams of the mixed batch to weigh), check the Balance IT grams, and save. Without a plan, quick-add a batch or recipe, or enter the ingredients. |
-| Every meal | **Feed → Add-ons** | Grizzly omega-3 pumps and the Dasuquin chew are pre-filled from your routine (set in Settings). Their calories are taken out of the meal budget, and Today shows the day's omega-3 (EPA+DHA) against what Balance IT's recipes include and the NRC safe upper limit. The duck mixer (Raw Dynamic, 4,959 kcal/kg, complete & balanced) is logged in grams next to the kibble. |
-| Snacks | **Feed → Snack** | List each extra with a description and estimated kcal, or tap a saved quick-pick. |
-| After a walk | **Health** | Log the stool: consistency (picked from plain descriptions, or "not sure"), colour, mucus, blood, effort, optional photo. Red flags are highlighted, and each entry shows what he ate in the previous 36 h. |
-| Settings | **⚙️ (top right)** | Calorie target, kibble (kcal/kg, grams or oz), snack quick-picks, custom ingredients, health notes. |
-| Any time | **Today / Trends** | Calories against target (14/30-day chart and averages), day-by-day history, and occasional weigh-ins. |
+| Weekend / any time | **Plan** | One row per day: tap Breakfast or Dinner to plan it from a batch or recipe, then change the ingredients as needed. "Also use for this week's empty…" copies it forward. |
+| Picking a recipe | **Recipe → Build** or **Balance IT recipes** | Build a recipe from ingredients (see above), or browse the saved Balance IT recipes. **Feed this meal** opens Feed already filled in. |
+| Cooking day | **Recipe → Cook a batch** | Set the ingredients to what you actually cooked (cooked grams) and save the batch. |
+| Breakfast / Dinner | **Today → Feed** | Feed opens filled in from today's plan. Kibble (80 g), duck mixer (0 g) and Grizzly oil (1 pump) come from your routine and are shown as one line; tap **Edit** to change them. If the home-cooked food is more than 10% off the meal's calories, **Scale to … kcal** fixes it. Check the Balance IT grams and save. |
+| Snacks | **Today → + Snack or treat** | Tap a quick-pick (chicken paw, Dasuquin chew…) or type a description and estimated kcal. |
+| After a walk | **Health → Stool & symptoms** | Pick the consistency. Colour, mucus, blood and photo are one tap away. Red flags are highlighted, and each entry shows what he ate in the previous 36 h. |
+| Any time | **Health → Weight & calories** | Calories against target (14/30-day chart), day-by-day history, and weigh-ins. |
+| Settings | **⚙️ (top right)** | Calorie target, kibble per meal, Grizzly pumps, snack quick-picks, custom ingredients, health notes. |
+
+Tap any logged item to show its Delete (or Finished) button.
 
 **Tips**
-- Weigh Balance IT on a 0.01 g jewelry scale. Doses per meal are about 4–5 g.
+- Weigh Balance IT on a 0.01 g jewelry scale. Doses per meal are about 2.5–3 g.
 - Balance IT Canine must **not be heated**. Warm the food first, then mix it in.
 - Rebuild or check the recipes at balance.it every few months. Balance IT recommends this because its
   nutrient data gets updated.

@@ -1,4 +1,4 @@
-import { INGREDIENTS, RECIPES, AAFCO_PER_1000, LA_TARGET_PER_1000, ADDONS } from './data.js';
+import { INGREDIENTS, RECIPES, AAFCO_PER_1000, LA_TARGET_PER_1000, ADDONS } from './data.js?v=20261201';
 
 export const round = (n, d = 0) => {
   if (n == null || !isFinite(n)) return 0;
@@ -204,10 +204,13 @@ export function omegaAimPerKcal(s) {
 export function dailyPlan(s) {
   const addons = addonDailyKcal(s);
   const food = Math.max(0, s.dailyKcalTarget - s.treatKcalAllowance - addons);
-  const home = food * s.homeCookPct / 100;
-  const kibble = food - home;
   const meals = Math.max(1, s.mealsPerDay);
   const kcalPerG = (num(s.kibbleKcalPerKg) || 3550) / 1000;
+  // Kibble is a fixed weight per meal (default 80 g); home-cooked food fills the rest.
+  // Without a set weight, fall back to the home-cooked percentage.
+  const kibG = num(s.kibbleGramsPerMeal);
+  const kibble = kibG > 0 ? Math.min(food, kibG * meals * kcalPerG) : food * (100 - s.homeCookPct) / 100;
+  const home = food - kibble;
   return {
     food, home, kibble, addons,
     kibbleGrams: kibble / kcalPerG,
@@ -334,4 +337,68 @@ export function addDays(dayStr, n) {
   const d = new Date(dayStr + 'T12:00:00');
   d.setDate(d.getDate() + n);
   return todayStr(d);
+}
+
+// ---- recipe builder (pick ingredients -> grams), modelled on Balance IT's own recipes for Chibii ----
+// Balance IT's builder offers several versions of each recipe. Its versions for Chibii follow a clear
+// pattern, which this reproduces:
+//   - starch (rice etc.) supplies a set share of calories: about 10%, 20% or 30% depending on the version
+//   - veggies are about 0.31 g per kcal of starch (e.g. 96 g carrots + green beans with 227 g rice)
+//   - the measured oil is the smallest amount that brings fat to about 25-30% of calories AND linoleic
+//     acid to about 9-12.5 g per 1000 kcal
+//   - several proteins share the protein calories equally (e.g. salmon + chicken)
+// The rest of the calories come from the protein. Balance IT Canine then covers vitamins and minerals.
+export const BUILD_STYLES = {
+  lean: { label: 'More meat', carbPct: 20, fatPct: 28, la1000: 10, hint: 'Balance IT\'s "lean" versions: high protein, good for weight loss.' },
+  balanced: { label: 'More rice & veg', carbPct: 30, fatPct: 30.5, la1000: 12.5, hint: 'More volume per bowl and cheaper, with a little more oil.' },
+  least_oil: { label: 'Least oil', carbPct: 10, fatPct: 25, la1000: 9, hint: 'Mostly meat with a little rice; the least added oil.' },
+};
+const VEG_G_PER_CARB_KCAL = 0.31;
+
+export function buildRecipe({ proteins = [], carbs = [], veg = [], oil = 'corn_oil', style = 'lean' }, kcal, settings) {
+  const st = BUILD_STYLES[style] || BUILD_STYLES.lean;
+  const I = k => ingredient(k, settings);
+  proteins = proteins.filter(I); carbs = carbs.filter(I); veg = veg.filter(I);
+  const oilIng = oil ? I(oil) : null;
+  if (!proteins.length || kcal <= 0) return null;
+  const items = [];
+  // starch
+  const carbKcal = carbs.length ? kcal * st.carbPct / 100 : 0;
+  for (const k of carbs) items.push([k, (carbKcal / carbs.length) / I(k).kcal * 100]);
+  // veggies (by weight, split evenly)
+  const vegG = veg.length ? VEG_G_PER_CARB_KCAL * kcal * st.carbPct / 100 : 0;
+  for (const k of veg) items.push([k, vegG / veg.length]);
+  const sum = (f) => items.reduce((a, [k, g]) => a + f(I(k)) * g / 100, 0);
+  const otherKcal = sum(i => i.kcal), otherFat = sum(i => i.fat || 0) * 9, otherLA = sum(i => i.la || 0);
+  const R = kcal - otherKcal; // calories left for protein + oil
+  // protein mix per kcal (equal calories from each protein)
+  const avg = f => proteins.reduce((a, k) => a + f(I(k)) / I(k).kcal, 0) / proteins.length;
+  const pf = avg(i => (i.fat || 0) * 9), pl = avg(i => i.la || 0);
+  let O = 0;
+  if (oilIng) {
+    const of = (oilIng.fat || 0) * 9 / oilIng.kcal, ol = (oilIng.la || 0) / oilIng.kcal;
+    const needFat = of > pf ? (kcal * st.fatPct / 100 - otherFat - pf * R) / (of - pf) : 0;
+    const needLA = ol > pl ? (kcal * st.la1000 / 1000 - otherLA - pl * R) / (ol - pl) : 0;
+    O = Math.min(Math.max(0, needFat, needLA), R * 0.4);
+  }
+  const protKcal = R - O;
+  const out = proteins.map(k => [k, (protKcal / proteins.length) / I(k).kcal * 100]);
+  if (oilIng && O > 0) out.push([oil, O / oilIng.kcal * 100]);
+  return { items: [...out, ...items], style, kcal };
+}
+
+// A saved Balance IT recipe that uses exactly these ingredients (ignoring its fish oil), closest in style.
+export function matchingRecipe(keys, style, customRecipes = [], settings) {
+  const want = [...new Set(keys)].sort().join('|');
+  const st = BUILD_STYLES[style] || BUILD_STYLES.lean;
+  const cands = allRecipes(customRecipes).filter(r =>
+    [...new Set(r.items.map(([k]) => k).filter(k => ingredient(k, settings)?.role !== 'fishoil'))].sort().join('|') === want);
+  if (!cands.length) return null;
+  const carbPctOf = r => {
+    const kc = recipeKcal(r, settings);
+    const c = r.items.filter(([k]) => ingredient(k, settings)?.role === 'carb').reduce((a, [k, g]) => a + itemKcal(k, g, settings), 0);
+    return kc > 0 ? c / kc * 100 : 0;
+  };
+  const best = cands.map(r => ({ r, d: Math.abs(carbPctOf(r) - st.carbPct) })).sort((a, b) => a.d - b.d)[0];
+  return best.d <= 6 ? best.r : null;
 }

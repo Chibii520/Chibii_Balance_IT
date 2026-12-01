@@ -257,17 +257,18 @@ export const DEFAULT_SETTINGS = {
   petName: 'Chibii',
   dailyKcalTarget: 1200,      // vet guidance Nov 2026: ~1,200 kcal/day, adjust for activity
   treatKcalAllowance: 100,    // snack/treat budget; keep extras <= ~10% of daily calories
-  homeCookPct: 70,            // home-cook + Balance IT share of meal calories (rest is kibble)
+  homeCookPct: 70,            // only used if kibbleGramsPerMeal is empty: home-cooked share of meal calories
   mealsPerDay: 2,             // breakfast + dinner
   kibbleName: "Hill's Science Diet Senior Adult 6+ Large Breed (chicken meal, barley & rice)",
   kibbleKcalPerCup: 352,
   kibbleKcalPerKg: 3550,      // Hill's label: 3,550 kcal/kg (352 kcal per 8 oz cup, about 99 g)
   kibbleUnit: 'g',            // 'g' | 'oz' for weighing kibble
+  kibbleGramsPerMeal: 80,     // usual kibble per meal; home-cooked food fills the rest of the meal calories
   mixerName: 'Raw Dynamic freeze-dried duck', // complete & balanced topper, so no Balance IT
   mixerKcalPerKg: 4959,       // label (calculated ME): 4,959 kcal/kg; protein 44%, fat 34%
   addons: {
     grizzly: { breakfast: 1, dinner: 1, tspPerPump: 0.7 }, // label: one pump stroke = approx. 0.7 tsp
-    dasuquin: { breakfast: 1, dinner: 0, kcalPerChew: 25 }, // kcal per chew not on the label: estimate
+    dasuquin: { breakfast: 0, dinner: 0, kcalPerChew: 25 }, // now logged as a snack quick-pick; kcal per chew is an estimate
   },
   supplementProduct: 'canine', // 'canine' | 'canine_plus' (Plus = 1.14x the Canine amount)
   startWeightKg: 31.05,
