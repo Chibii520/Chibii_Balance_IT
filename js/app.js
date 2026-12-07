@@ -1,6 +1,6 @@
-import { INGREDIENTS, INGREDIENT_GROUPS, TIER_LABEL, STOOL_SCORES, STOOL_OPTIONS, DEFAULT_SETTINGS, EPA_DHA_SUL_PER_KCAL, FRUITS } from './data.js?v=20261207a';
-import * as C from './calc.js?v=20261207a';
-import { initStore, store, loadSettings } from './store.js?v=20261207a';
+import { INGREDIENTS, INGREDIENT_GROUPS, TIER_LABEL, STOOL_SCORES, STOOL_OPTIONS, DEFAULT_SETTINGS, EPA_DHA_SUL_PER_KCAL, FRUITS } from './data.js?v=20261207b';
+import * as C from './calc.js?v=20261207b';
+import { initStore, store, loadSettings } from './store.js?v=20261207b';
 
 // ---------------- helpers ----------------
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -566,6 +566,13 @@ const blobToBase64 = blob => new Promise((res, rej) => {
   fr.readAsDataURL(blob);
 });
 
+function fruitPickerHTML(s) {
+  const btns = Object.entries(FRUITS).map(([k, fr]) =>
+    `<button data-action="snack-fruit" data-k="${k}">${esc(fr.name)} <span class="muted">${fr.g} g · ${fmt(C.round(fr.g * fr.kcal100 / 100, 1), 0)} kcal</span></button>`).join('');
+  return `<p class="small muted">Tap to add a portion (tap again for more). Change the grams in the row below if you weigh it.</p>
+    <div class="seg fruit-pick">${btns}</div>
+    ${more('About fruit', `<p class="small muted">Fruit calories are from USDA FoodData Central (raw fruit, per 100 g); weigh the fruit for the most accurate count. The suggested portions keep fruit a small part of the ${fmt(s.treatKcalAllowance)} kcal snack budget. New fruit: start with a little and watch the stool.</p><p class="small muted"><strong>Not listed on purpose:</strong> blueberries (Chibii is allergic) and cranberries (same plant family, so ask the vet first). <strong>Never give:</strong> grapes, raisins or currants (toxic), cherries, or fruit pits, seeds and cores.</p>`)}`;
+}
 function fruitRowHTML(x, i) {
   const fr = FRUITS[x.fruit];
   return `<div class="snack-row">
@@ -640,7 +647,7 @@ VIEWS.feed = () => {
     <section class="card">
       <h3>Snacks & extras</h3>
       ${(s.treats || []).length ? `<div class="seg" style="margin-bottom:.75rem">${s.treats.map((t, i) => `<button data-action="snack-pick" data-i="${i}">+ ${esc(t.name)} <span class="muted">${fmt(t.kcal, Number.isInteger(num(t.kcal)) ? 0 : 1)}</span></button>`).join('')}</div>` : ''}
-      <div class="field"><select data-action-change="snack-fruit" aria-label="Add fruit"><option value="">+ Add fruit…</option>${Object.entries(FRUITS).map(([k, fr]) => `<option value="${k}">${esc(fr.name)} · ${fr.kcal100} kcal per 100 g</option>`).join('')}</select></div>
+      ${more('🍎 Add fruit', fruitPickerHTML(s), { key: 'snack-fruit' })}
       ${more('🔍 Look up a new snack', lookupHTML(), { key: 'snack-lookup', open: !!(S.lookup?.busy || S.lookup?.result || S.lookup?.error) })}
       ${f.snacks.map((x, i) => x.fruit ? fruitRowHTML(x, i) : `<div class="snack-row">
         <input name="desc" value="${esc(x.desc)}" placeholder="What (e.g. piece of apple)" data-live="snack" data-idx="${i}" aria-label="Snack description">
@@ -649,7 +656,6 @@ VIEWS.feed = () => {
       </div>`).join('')}
       <div class="btn-row"><button class="btn small" data-action="snack-add">+ Add another</button></div>
       ${more('Time, notes & calorie tips', `${timeField}${notesField}<p class="small muted">Check the pack for kcal per piece. Rough guide: a 1 cm cube of cooked chicken is ~2 kcal. Quick-picks are set in Settings.</p>`)}
-      ${more('About fruit', `<p class="small muted">Fruit calories are from USDA FoodData Central (raw fruit, per 100 g); weigh the fruit for the most accurate count. The suggested portions keep fruit a small part of the ${fmt(s.treatKcalAllowance)} kcal snack budget. New fruit: start with a little and watch the stool.</p><p class="small muted"><strong>Not listed on purpose:</strong> blueberries (Chibii is allergic) and cranberries (same plant family, so ask the vet first). <strong>Never give:</strong> grapes, raisins or currants (toxic), cherries, or fruit pits, seeds and cores.</p>`)}
     </section>
     <section class="card" id="feed-calc">${feedCalcHTML()}</section>
     <button class="btn primary block" data-action="feed-save">Save snack</button>`;
@@ -1515,6 +1521,17 @@ const ACTIONS = {
     S.lookup = { q: '' };
     render();
   },
+  'snack-fruit': el => {
+    const key = el.dataset.k; if (!FRUITS[key]) return;
+    const existing = S.feed.snacks.find(x => x.fruit === key);
+    if (existing) Object.assign(existing, fruitRow(key, num(existing.grams) + FRUITS[key].g));
+    else {
+      const next = fruitRow(key, FRUITS[key].g);
+      const i = S.feed.snacks.findIndex(x => !x.fruit && !x.desc && !x.kcal);
+      if (i >= 0) S.feed.snacks[i] = next; else S.feed.snacks.push(next);
+    }
+    render();
+  },
   'snack-add': () => { S.feed.snacks.push({ desc: '', kcal: '' }); render(); },
   'snack-del': el => { S.feed.snacks.splice(Number(el.dataset.idx), 1); if (!S.feed.snacks.length) S.feed.snacks.push({ desc: '', kcal: '' }); render(); },
   'snack-pick': el => {
@@ -1676,17 +1693,6 @@ const CHANGE = {
       const image = await blobToBase64(await compressImage(file, 1600));
       await lookupRun({ mode: 'photo', image, query: (L.q || '').trim() });
     } catch (e) { L.busy = null; L.error = e.message || String(e); render(); }
-  },
-  'snack-fruit': el => {
-    const key = el.value; if (!FRUITS[key]) return;
-    const existing = S.feed.snacks.find(x => x.fruit === key);
-    if (existing) Object.assign(existing, fruitRow(key, num(existing.grams) + FRUITS[key].g));
-    else {
-      const next = fruitRow(key, FRUITS[key].g);
-      const i = S.feed.snacks.findIndex(x => !x.fruit && !x.desc && !x.kcal);
-      if (i >= 0) S.feed.snacks[i] = next; else S.feed.snacks.push(next);
-    }
-    render();
   },
   'mix-template': el => {
     if (!el.value) return;
