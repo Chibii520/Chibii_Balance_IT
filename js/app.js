@@ -1,6 +1,6 @@
-import { INGREDIENTS, INGREDIENT_GROUPS, TIER_LABEL, STOOL_SCORES, STOOL_OPTIONS, DEFAULT_SETTINGS, EPA_DHA_SUL_PER_KCAL, FRUITS } from './data.js?v=20261201c';
-import * as C from './calc.js?v=20261201c';
-import { initStore, store, loadSettings } from './store.js?v=20261201c';
+import { INGREDIENTS, INGREDIENT_GROUPS, TIER_LABEL, STOOL_SCORES, STOOL_OPTIONS, DEFAULT_SETTINGS, EPA_DHA_SUL_PER_KCAL, FRUITS } from './data.js?v=20261207a';
+import * as C from './calc.js?v=20261207a';
+import { initStore, store, loadSettings } from './store.js?v=20261207a';
 
 // ---------------- helpers ----------------
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -495,6 +495,77 @@ function feedWith(items, templateId, label) {
   go('feed');
 }
 
+// ---- Snack lookup (by name or label photo) ----
+const lookupState = () => (S.lookup ||= { q: '' });
+function lookupHTML() {
+  const L = lookupState();
+  return `<div class="field"><label for="lk-q">Brand and product</label><input id="lk-q" name="q" value="${esc(L.q)}" placeholder="e.g. Zuke's Mini Naturals chicken" data-live="lookup" autocomplete="off"></div>
+    <div class="btn-row">
+      <button class="btn small primary" data-action="lookup-name"${L.busy ? ' disabled' : ''}>Look up</button>
+      <label class="btn small${L.busy ? ' disabled' : ''}" style="cursor:pointer">📷 Label photo<input type="file" accept="image/*" data-action-change="lookup-photo" hidden${L.busy ? ' disabled' : ''}></label>
+    </div>
+    <p class="small muted">For a photo, show the "Calorie content" and "Guaranteed analysis" part of the bag. Always check the result against the bag before saving.</p>
+    ${L.busy ? `<div class="alert info small">${esc(L.busy)}</div>` : ''}
+    ${L.error ? `<div class="alert warn small">${esc(L.error)}</div>` : ''}
+    ${L.result ? lookupResultHTML(L) + lookupSaveHTML(L) : ''}`;
+}
+const pctCell = v => (v == null ? '-' : `${fmt(v, 1)}%`);
+function lookupResultHTML(L) {
+  const r = L.result;
+  if (!r.found) return `<div class="alert warn small">Couldn't find the calories for this one.${r.notes ? ' ' + esc(r.notes) : ''} Try a photo of the label, or type the kcal from the bag below.</div>`;
+  const url = /^https?:\/\//i.test(r.source_url || '') ? r.source_url : '';
+  const piece = r.piece_label || 'piece';
+  const needGrams = r.kcal_per_piece == null && r.kcal_per_kg > 0;
+  return `<div class="lookup-res">
+    ${r.contains_blueberry || ALLERGY.test(r.ingredients || '') ? '<div class="alert bad">Contains blueberry: Chibii is allergic to blueberries.</div>' : ''}
+    <div><strong>${esc([r.brand, r.product_name].filter(Boolean).join(' · '))}</strong></div>
+    <table class="small">
+      <tr><td>Calories per ${esc(piece)}</td><td class="r"><strong>${r.kcal_per_piece == null ? 'not found' : fmt(r.kcal_per_piece, 1) + ' kcal'}</strong></td></tr>
+      <tr><td>Calories per kg</td><td class="r">${r.kcal_per_kg == null ? '-' : fmt(r.kcal_per_kg) + ' kcal'}</td></tr>
+      ${r.piece_weight_g != null ? `<tr><td>Weight per ${esc(piece)}</td><td class="r">${gr(r.piece_weight_g)} g</td></tr>` : ''}
+      <tr><td>Protein (min)</td><td class="r">${pctCell(r.protein_min_pct)}</td></tr>
+      <tr><td>Fat (min)</td><td class="r">${pctCell(r.fat_min_pct)}</td></tr>
+      <tr><td>Fiber (max)</td><td class="r">${pctCell(r.fiber_max_pct)}</td></tr>
+      <tr><td>Moisture (max)</td><td class="r">${pctCell(r.moisture_max_pct)}</td></tr>
+    </table>
+    ${r.ingredients ? more('Ingredients', `<p class="small">${esc(r.ingredients)}</p>`) : ''}
+    <p class="small muted">From ${esc(r.source)}${url ? ` (<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">link</a>)` : ''} · ${esc(r.confidence)} confidence.${r.notes ? ' ' + esc(r.notes) : ''}</p>
+    ${needGrams ? `<p class="small">No per-${esc(piece)} calories found. Weigh one ${esc(piece)} and enter its grams: ${fmt(r.kcal_per_kg / 1000, 2)} kcal per gram.</p>
+      <div class="field"><label for="lk-g">Grams per ${esc(piece)}</label><input id="lk-g" name="grams" type="number" inputmode="decimal" step="any" min="0" value="${esc(L.grams)}" data-live="lookup"></div>` : ''}
+  </div>`;
+}
+// Name + kcal fields and the add buttons (also shown when the lookup found nothing, for typing from the bag).
+function lookupSaveHTML(L) {
+  const piece = L.result?.piece_label || 'piece';
+  return `<div class="grid2">
+      <div class="field"><label for="lk-name">Name</label><input id="lk-name" name="name" value="${esc(L.name)}" data-live="lookup"></div>
+      <div class="field"><label for="lk-kcal">kcal per ${esc(piece)}</label><input id="lk-kcal" name="kcal" type="number" inputmode="decimal" step="any" min="0" value="${esc(L.kcal)}" data-live="lookup"></div>
+    </div>
+    <div class="btn-row"><button class="btn small primary" data-action="lookup-use" data-save="1">Add &amp; save as quick-pick</button><button class="btn small" data-action="lookup-use">Add once</button></div>`;
+}
+function lookupSetResult(r) {
+  const L = lookupState();
+  L.result = r;
+  const brand = (r.brand || '').trim(), prod = (r.product_name || '').trim();
+  L.name = r.found ? (prod.toLowerCase().startsWith(brand.toLowerCase()) ? prod : [brand, prod].filter(Boolean).join(' ')) : (L.q || '');
+  L.grams = r.piece_weight_g ?? '';
+  L.kcal = r.kcal_per_piece ?? (r.kcal_per_kg > 0 && r.piece_weight_g > 0 ? C.round(r.kcal_per_kg * r.piece_weight_g / 1000, 1) : '');
+}
+async function lookupRun(payload) {
+  const L = lookupState();
+  Object.assign(L, { busy: payload.mode === 'photo' ? 'Reading the label… (about 10–30 seconds)' : 'Searching the web… (about 15–60 seconds)', error: null, result: null });
+  render();
+  try { lookupSetResult(await store.lookupSnack(payload)); }
+  catch (e) { L.error = e.message || String(e); }
+  finally { L.busy = null; if (S.tab === 'feed') render(); }
+}
+const blobToBase64 = blob => new Promise((res, rej) => {
+  const fr = new FileReader();
+  fr.onload = () => res(String(fr.result).split(',')[1] || '');
+  fr.onerror = rej;
+  fr.readAsDataURL(blob);
+});
+
 function fruitRowHTML(x, i) {
   const fr = FRUITS[x.fruit];
   return `<div class="snack-row">
@@ -568,8 +639,9 @@ VIEWS.feed = () => {
     return `${head}
     <section class="card">
       <h3>Snacks & extras</h3>
-      ${(s.treats || []).length ? `<div class="seg" style="margin-bottom:.75rem">${s.treats.map((t, i) => `<button data-action="snack-pick" data-i="${i}">+ ${esc(t.name)} <span class="muted">${fmt(t.kcal)}</span></button>`).join('')}</div>` : ''}
+      ${(s.treats || []).length ? `<div class="seg" style="margin-bottom:.75rem">${s.treats.map((t, i) => `<button data-action="snack-pick" data-i="${i}">+ ${esc(t.name)} <span class="muted">${fmt(t.kcal, Number.isInteger(num(t.kcal)) ? 0 : 1)}</span></button>`).join('')}</div>` : ''}
       <div class="field"><select data-action-change="snack-fruit" aria-label="Add fruit"><option value="">+ Add fruit…</option>${Object.entries(FRUITS).map(([k, fr]) => `<option value="${k}">${esc(fr.name)} · ${fr.kcal100} kcal per 100 g</option>`).join('')}</select></div>
+      ${more('🔍 Look up a new snack', lookupHTML(), { key: 'snack-lookup', open: !!(S.lookup?.busy || S.lookup?.result || S.lookup?.error) })}
       ${f.snacks.map((x, i) => x.fruit ? fruitRowHTML(x, i) : `<div class="snack-row">
         <input name="desc" value="${esc(x.desc)}" placeholder="What (e.g. piece of apple)" data-live="snack" data-idx="${i}" aria-label="Snack description">
         <div class="inline"><input name="kcal" type="number" inputmode="decimal" step="any" min="0" value="${esc(x.kcal)}" placeholder="est. kcal" data-live="snack" data-idx="${i}" aria-label="Estimated kcal"><span class="unit">kcal</span></div>
@@ -1418,6 +1490,31 @@ const ACTIONS = {
     }
     render();
   },
+  'lookup-name': () => {
+    const L = lookupState();
+    if ((L.q || '').trim().length < 3) { toast('Type the brand and product name'); return; }
+    return lookupRun({ mode: 'name', query: L.q.trim() });
+  },
+  async 'lookup-use'(el) {
+    const L = lookupState(), r = L.result || {};
+    const name = (L.name || '').trim() || 'Snack', kcal = num(L.kcal);
+    if (kcal <= 0) { toast('Enter the calories per piece first'); return; }
+    if ((r.contains_blueberry || ALLERGY.test(name) || ALLERGY.test(r.ingredients || '')) && !confirm('This contains blueberry, and Chibii is allergic. Add it anyway?')) return;
+    let row = { desc: name, kcal: C.round(kcal, 1) };
+    if (el.dataset.save) {
+      const nutrition = r.found ? {
+        kcalPerKg: r.kcal_per_kg, pieceWeightG: r.piece_weight_g ?? (num(L.grams) || null), proteinMinPct: r.protein_min_pct, fatMinPct: r.fat_min_pct,
+        fiberMaxPct: r.fiber_max_pct, moistureMaxPct: r.moisture_max_pct, source: r.source, sourceUrl: r.source_url,
+      } : null;
+      const treats = [...(S.settings.treats || []).filter(t => t.name.toLowerCase() !== name.toLowerCase()), { name, kcal: C.round(kcal, 1), ...(nutrition ? { nutrition } : {}) }];
+      await save({ kind: 'settings', ...settingsRec({ ...S.settings, treats }) }, 'Saved as a quick-pick');
+      row = { ...row, pick: S.settings.treats.findIndex(t => t.name === name), count: 1 };
+    }
+    const empty = S.feed.snacks.findIndex(x => !x.fruit && !x.desc && !x.kcal);
+    if (empty >= 0) S.feed.snacks[empty] = row; else S.feed.snacks.push(row);
+    S.lookup = { q: '' };
+    render();
+  },
   'snack-add': () => { S.feed.snacks.push({ desc: '', kcal: '' }); render(); },
   'snack-del': el => { S.feed.snacks.splice(Number(el.dataset.idx), 1); if (!S.feed.snacks.length) S.feed.snacks.push({ desc: '', kcal: '' }); render(); },
   'snack-pick': el => {
@@ -1571,6 +1668,15 @@ function download(name, text, type) {
 }
 
 const CHANGE = {
+  async 'lookup-photo'(el) {
+    const file = el.files?.[0]; if (!file) return;
+    const L = lookupState();
+    try {
+      L.busy = 'Preparing the photo…'; L.error = null; render();
+      const image = await blobToBase64(await compressImage(file, 1600));
+      await lookupRun({ mode: 'photo', image, query: (L.q || '').trim() });
+    } catch (e) { L.busy = null; L.error = e.message || String(e); render(); }
+  },
   'snack-fruit': el => {
     const key = el.value; if (!FRUITS[key]) return;
     const existing = S.feed.snacks.find(x => x.fruit === key);
@@ -1625,6 +1731,15 @@ const LIVE = {
     const d = draftOf(el.dataset.scope);
     d.items[Number(el.dataset.idx)].grams = el.value;
     rerenderCalc(el.dataset.scope);
+  },
+  lookup: el => {
+    const L = lookupState();
+    L[el.name] = el.value;
+    const kpk = L.result?.kcal_per_kg;
+    if (el.name === 'grams' && kpk > 0) {
+      L.kcal = num(el.value) > 0 ? C.round(num(el.value) * kpk / 1000, 1) : '';
+      const k = $('#lk-kcal'); if (k) k.value = L.kcal;
+    }
   },
   snack: el => {
     const i = Number(el.dataset.idx), row = S.feed.snacks[i];

@@ -304,3 +304,9 @@ li.item details > .btn-row { margin: 0 0 .6rem; }
 .match.best { border: 2px solid var(--primary); background: var(--primary-soft); }
 .match .card-head { margin-bottom: .2rem; }
 .match-notes { margin: .2rem 0; padding-left: 1.1rem; }
+
+/* snack lookup */
+.lookup-res { border: 1px solid var(--line); border-radius: 10px; padding: .6rem .7rem; margin: .5rem 0; }
+.lookup-res table { width: 100%; margin: .4rem 0; }
+.lookup-res td { padding: .15rem 0; }
+label.btn.disabled { opacity: .5; pointer-events: none; }

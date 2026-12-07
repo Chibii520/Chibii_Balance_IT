@@ -55,6 +55,18 @@ class LocalBackend {
   }
   async photoUrl() { return null; }
   async removePhoto() {}
+  // Demo mode has no server, so snack lookup returns a fixed sample result.
+  async lookupSnack({ mode, query }) {
+    await new Promise(r => setTimeout(r, 600));
+    return {
+      found: true, brand: 'Demo Brand', product_name: (mode === 'photo' ? 'Label photo sample' : (query || 'Sample treat')) + ' (demo result)',
+      kcal_per_piece: 3, piece_label: 'treat', kcal_per_kg: 3000, piece_weight_g: 1,
+      protein_min_pct: 10, fat_min_pct: 7, fiber_max_pct: 3, moisture_max_pct: 25,
+      ingredients: 'Chicken, potatoes, vegetable glycerin, …', contains_blueberry: false,
+      source: 'other site', source_url: null, confidence: 'low',
+      notes: 'Demo mode: this is a made-up sample. Real lookups work once signed in.',
+    };
+  }
 }
 
 // ---------- Supabase backend ----------
@@ -104,6 +116,17 @@ class SupabaseBackend {
     const { data, error } = await this.sb.storage.from('stool-photos').createSignedUrl(path, 3600);
     if (error) { console.warn(error); return null; }
     return data.signedUrl;
+  }
+  // Snack lookup runs in the "snack-lookup" Edge Function (it holds the Anthropic API key).
+  async lookupSnack(payload) {
+    const { data, error } = await this.sb.functions.invoke('snack-lookup', { body: payload });
+    if (error) {
+      let msg = '';
+      try { msg = (await error.context.json()).error; } catch { /* not JSON */ }
+      if (!msg && /not found|404/i.test(error.message)) msg = "Snack lookup isn't set up yet (the snack-lookup function isn't deployed).";
+      throw new Error(msg || error.message || 'Lookup failed');
+    }
+    return data.result;
   }
   async removePhoto(path) {
     if (path) await this.sb.storage.from('stool-photos').remove([path]);
