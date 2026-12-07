@@ -124,8 +124,8 @@ It then opens like an app. Sign in once on each device.
 **Feed → Snack → 🔍 Look up a new snack** finds a treat's calories and nutrition facts: type the brand and product, or take a photo of the bag's calorie statement. Claude (Anthropic's AI) does the lookup inside a small Supabase server function, so the API key never reaches the web page, and only signed-in household members can use it. Each lookup is billed to your own Anthropic account (roughly 5–20 cents; a photo is cheaper than a web search).
 
 1. **Get an Anthropic API key:** sign in at https://console.anthropic.com, add a little credit under **Billing** (and set a monthly spend limit there if you like), then **API Keys → Create Key**. Copy it.
-2. **Store it in Supabase:** Dashboard → **Edge Functions → Secrets** → add a secret named  and paste the key. (Never put it in  or anywhere in this repo.)
-3. **Deploy the function:** Dashboard → **Edge Functions → Deploy a new function → Via Editor**. Name it exactly , replace the sample code with the contents of , and click **Deploy**.
+2. **Store it in Supabase:** Dashboard → **Edge Functions → Secrets** → add a secret named `ANTHROPIC_API_KEY` and paste the key. (Never put it in `js/config.js` or anywhere in this repo.)
+3. **Deploy the function:** Dashboard → **Edge Functions → Deploy a new function → Via Editor**. Name it exactly `snack-lookup`, replace the sample code with the contents of `supabase/functions/snack-lookup/index.ts`, and click **Deploy**.
 4. Try it in the app. If it says the request was not authorized or "Invalid JWT", open the function's **Details** and turn off **Verify JWT with legacy secret** (the function checks household sign-in itself), then try again.
 
 Results are a starting point: always compare the calories with the bag before saving. **Add & save as quick-pick** stores the treat (with its nutrition facts) so next time it's one tap.
@@ -140,7 +140,7 @@ Results are a starting point: always compare the calories with the bag before sa
 | Picking a recipe | **Recipe → Find / build** or **All recipes** | Tap the ingredients you have to find the matching Balance IT recipe, build a custom one, or browse the saved recipes. **Feed this meal** opens Feed already filled in. |
 | Cooking day | **Recipe → Cook a batch** | Set the ingredients to what you actually cooked (cooked grams) and save the batch. |
 | Breakfast / Dinner | **Today → Feed** | Feed opens filled in from today's plan. Kibble (80 g), duck mixer (0 g) and Grizzly oil (1 pump) come from your routine and are shown as one line; tap **Edit** to change them. If the home-cooked food is more than 10% off the meal's calories, **Scale to … kcal** fixes it. Check the Balance IT grams and save. |
-| Snacks | **Today → + Snack or treat** | Tap a quick-pick (chicken paw, Dasuquin chew…), pick a fruit from **+ Add fruit…** and enter its grams, use **🔍 Look up a new snack** (brand name or label photo; needs setup step 5) (calories per USDA FoodData Central), or type a description and estimated kcal. Blueberries are left out because Chibii is allergic. |
+| Snacks | **Today → + Snack or treat** | Tap a quick-pick (chicken paw, Dasuquin chew…), pick a fruit from **+ Add fruit…** and enter its grams (calories per USDA FoodData Central), use **🔍 Look up a new snack** (brand name or label photo; needs setup step 5), or type a description and estimated kcal. Blueberries are left out because Chibii is allergic. |
 | After a walk | **Health → Stool & symptoms** | Pick the consistency. Colour, mucus, blood and a photo (take one or choose from the library) are one tap away. Red flags are highlighted, and each entry shows what he ate in the previous 36 h. |
 | Any time | **Health → Weight & calories** | Calories against target (14/30-day chart), day-by-day history, and weigh-ins. |
 | Settings | **⚙️ (top right)** | Calorie target, kibble per meal, Grizzly pumps, snack quick-picks, custom ingredients, health notes. |
