@@ -19,6 +19,33 @@ export const INGREDIENTS = {
     role: 'protein', kcal: 151, protein: 30.0, fat: 3.0, carb: 0, la: 0.55, rateRef: 'chicken', balanceItId: 'n5065',
     tip: 'Skinless, boneless. Boil/simmer until 74 °C (165 °F) inside, discard the broth fat. Weigh after cooking.',
   },
+  // More cuts (USDA FoodData Central SR Legacy, cooked; fdc = food id). Not used in a saved Balance IT
+  // recipe, so the Balance IT amount is estimated from the chicken / beef recipes (rateRef).
+  chicken_breast_skin_stewed: {
+    name: 'Chicken breast with skin, boiled/stewed', short: 'Chicken breast, skin-on',
+    role: 'protein', kcal: 184, protein: 27.4, fat: 7.42, carb: 0, la: 1.35, rateRef: 'chicken', fdc: 171076,
+    tip: 'Skin left on: about 20% more calories than skinless breast, with more fat and linoleic acid. Weigh after cooking, without bones.',
+  },
+  chicken_thigh_stewed: {
+    name: 'Chicken thigh, skinless, boiled/stewed', short: 'Chicken thigh',
+    role: 'protein', kcal: 195, protein: 25.0, fat: 9.79, carb: 0, la: 1.89, rateRef: 'chicken', fdc: 172389,
+    tip: 'Skinless, boneless thigh. Weigh after cooking, without bones.',
+  },
+  chicken_thigh_skin_stewed: {
+    name: 'Chicken thigh with skin, boiled/stewed', short: 'Chicken thigh, skin-on',
+    role: 'protein', kcal: 232, protein: 23.3, fat: 14.7, carb: 0, la: 2.84, rateRef: 'chicken', fdc: 173626,
+    tip: 'Fattiest chicken option: about 50% more calories than skinless breast. Weigh after cooking, without bones.',
+  },
+  beef_skirt_grilled: {
+    name: 'Beef skirt steak, cooked (grilled/seared)', short: 'Skirt steak',
+    role: 'protein', kcal: 253, protein: 28.9, fat: 15.3, carb: 0, la: 0.55, rateRef: 'beef', fdc: 173396,
+    tip: 'Trim visible fat; cut small. Weigh after cooking.',
+  },
+  beef_stew_braised: {
+    name: 'Beef stew meat (chuck), braised/simmered', short: 'Beef stew meat',
+    role: 'protein', kcal: 191, protein: 32.4, fat: 6.82, carb: 0, la: 0.37, rateRef: 'beef', fdc: 171203,
+    tip: 'Chuck cubes simmered until tender, fat skimmed off. Weigh the meat after cooking (not the liquid).',
+  },
   beef_95_crumbles: {
     name: 'Ground beef 95% lean, cooked', short: 'Lean beef (95%)',
     role: 'protein', kcal: 194, protein: 29.0, fat: 8.7, carb: 0, la: 0.3, rateRef: 'beef', balanceItId: 'n23560',
@@ -99,6 +126,32 @@ export const INGREDIENTS = {
     role: 'fishoil', kcal: 814, protein: 0, fat: 93, carb: 0, la: 1.4, epaDha: 18,
     tip: 'Usually logged as pumps under Add-ons. Only add it here (in grams, ~4.5 g per tsp) if you mix it into a batch, and then skip the pumps.',
   },
+};
+
+// Cooking liquids for prepared ingredients (rice cooked in broth, etc.) and the broth topper. Per 100 g.
+// Dog broths only: broths sold for people usually contain onion or garlic, which are toxic to dogs.
+export const BROTHS = {
+  water: { name: 'Water', short: 'Water', kcal: 0, protein: 0, fat: 0, carb: 0, la: 0 },
+  brutus_chicken: {
+    name: 'Brutus Bone Broth, chicken (liquid)', short: 'Brutus chicken broth', kcal: 4.375, protein: 1.25, fat: 0, carb: 0, la: 0,
+    src: 'Label: 43.75 kcal/kg (2.5 kcal per 1/4 cup); crude protein 1.25% min, crude fat 0.0% min, moisture 98% max.',
+  },
+  chicken_stock_home: {
+    name: 'Homemade chicken stock (no onion, garlic or salt)', short: 'Homemade chicken stock', kcal: 36, protein: 2.52, fat: 1.2, carb: 3.53, la: 0.2, fdc: 172884,
+    src: 'USDA "Soup, stock, chicken, home-prepared". Skimming the fat lowers it.',
+  },
+  beef_stock_home: {
+    name: 'Homemade beef stock (no onion, garlic or salt)', short: 'Homemade beef stock', kcal: 13, protein: 1.97, fat: 0.09, carb: 1.2, la: 0, fdc: 172883,
+    src: 'USDA "Soup, stock, beef, home-prepared".',
+  },
+};
+export const BROTH_G_PER_CUP = 240;
+// Dry grains for "cooked in broth": raw nutrition per 100 g (USDA) and grams per US cup dry.
+// cooked = the plain cooked ingredient it stands in for in Balance IT recipes.
+export const DRY_BASES = {
+  rice_white_cooked: { name: 'White rice', kcal: 365, protein: 7.13, fat: 0.66, carb: 80, la: 0.15, gPerCup: 185, fdc: 168877 },
+  rice_brown_cooked: { name: 'Brown rice', kcal: 367, protein: 7.54, fat: 3.2, carb: 76.2, la: 0.97, gPerCup: 185, fdc: 169703 },
+  oats_cooked: { name: 'Oatmeal (rolled oats)', kcal: 379, protein: 13.2, fat: 6.52, carb: 67.7, la: 2.2, gPerCup: 81, fdc: 173904 },
 };
 
 // Approximate AAFCO adult-maintenance minimums, per 1000 kcal.
@@ -245,6 +298,9 @@ export const ADDONS = {
     name: 'Grizzly Omega-3 (pollock & salmon oil)', short: 'Grizzly oil', unit: 'pump', units: 'pumps', step: 0.5,
     kcalPerTsp: 37, epaDhaPerTsp: 815, // label: 37 kcal ME/tsp; EPA 540 + DHA 275 mg/tsp
   },
+  broth: {
+    name: 'Bone broth topper', short: 'Broth', unit: 'cup', units: 'cups', step: 0.25, // kcal from the broth picked in Settings
+  },
   dasuquin: {
     name: 'Dasuquin with MSM (large dog soft chew)', short: 'Dasuquin', unit: 'chew', units: 'chews', step: 1,
     epaDha: 75, // label per chew: EPA+DHA 75 mg (glucosamine 900, MSM 800, chondroitin 350 mg)
@@ -288,6 +344,7 @@ export const DEFAULT_SETTINGS = {
   mixerKcalPerKg: 4959,       // label (calculated ME): 4,959 kcal/kg; protein 44%, fat 34%
   addons: {
     grizzly: { breakfast: 1, dinner: 1, tspPerPump: 0.7 }, // label: one pump stroke = approx. 0.7 tsp
+    broth: { breakfast: 0, dinner: 0, product: 'brutus_chicken' }, // bone broth topper, cups per meal
     dasuquin: { breakfast: 0, dinner: 0, kcalPerChew: 25 }, // now logged as a snack quick-pick; kcal per chew is an estimate
   },
   supplementProduct: 'canine', // 'canine' | 'canine_plus' (Plus = 1.14x the Canine amount)

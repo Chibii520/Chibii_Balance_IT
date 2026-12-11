@@ -1,6 +1,6 @@
-import { INGREDIENTS, INGREDIENT_GROUPS, TIER_LABEL, STOOL_SCORES, STOOL_OPTIONS, DEFAULT_SETTINGS, EPA_DHA_SUL_PER_KCAL, FRUITS } from './data.js?v=20261210a';
-import * as C from './calc.js?v=20261210a';
-import { initStore, store, loadSettings } from './store.js?v=20261210a';
+import { INGREDIENTS, INGREDIENT_GROUPS, TIER_LABEL, STOOL_SCORES, STOOL_OPTIONS, DEFAULT_SETTINGS, EPA_DHA_SUL_PER_KCAL, FRUITS, BROTHS, DRY_BASES, BROTH_G_PER_CUP } from './data.js?v=20261210b';
+import * as C from './calc.js?v=20261210b';
+import { initStore, store, loadSettings } from './store.js?v=20261210b';
 
 // ---------------- helpers ----------------
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -19,7 +19,7 @@ const kibFromUnit = v => (kibOz() ? num(v) * OZ : num(v));
 const kibFmt = g => (kibOz() ? `${fmt(g / OZ, 1)} oz` : `${fmt(g)} g`);
 const mixerPerG = () => (num(S.settings.mixerKcalPerKg) || 4959) / 1000;
 const mixerShort = () => (S.settings.mixerName || 'Mixer').replace(/freeze-dried\s*/i, '').trim();
-const addonList = qty => C.ADDON_KEYS.filter(k => num(qty?.[k]) > 0).map(k => { const a = C.addonInfo(k, S.settings), q = num(qty[k]); return `${fmt(q, q % 1 ? 1 : 0)} ${q === 1 ? a.unit : a.units} ${a.short}`; }).join(' + ');
+const addonList = qty => C.ADDON_KEYS.filter(k => num(qty?.[k]) > 0).map(k => { const a = C.addonInfo(k, S.settings), q = num(qty[k]); return `${fmt(q, q % 1 ? ((q * 10) % 1 ? 2 : 1) : 0)} ${q === 1 ? a.unit : a.units} ${a.short}`; }).join(' + ');
 const addonQtyOf = d => Object.fromEntries((d.addons || []).map(a => [a.key, a.qty]));
 const kibGramsOf = d => (d.kibbleGrams != null ? num(d.kibbleGrams) : num(d.kibbleCups) * num(S.settings.kibbleKcalPerCup || 352) / kibPerG());
 const timeOf = iso => new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
@@ -33,7 +33,7 @@ const localDT = (d = new Date()) => {
 const ALLERGY = /blueberr/i;
 const MAIN_MEALS = ['Breakfast', 'Dinner'];
 const optLabel = (list, v) => (list.find(([k]) => k === v) || [, ''])[1];
-const FEED_ADDONS = ['grizzly']; // Dasuquin is now logged as a snack quick-pick
+const FEED_ADDONS = ['grizzly', 'broth']; // Dasuquin is now logged as a snack quick-pick
 const roundG = g => C.round(g, g < 5 ? 2 : g < 15 ? 1 : 0); // oils keep a decimal
 const slug = s => String(s).toLowerCase().replace(/<[^>]*>/g, '').replace(/[^a-z0-9]+/g, '-').slice(0, 40);
 // Collapsible section; stays open when the same page re-renders.
@@ -74,7 +74,7 @@ const plan = () => C.dailyPlan({ ...S.settings, mealsPerDay: 2 });
 const productLabel = () => C.PRODUCT_LABEL[S.settings.supplementProduct] || 'Balance IT';
 const mealsOn = day => S.meals.filter(m => m.day === day);
 const activeBatches = () => S.batches.filter(b => b.data.status === 'active');
-const servedFromBatch = id => S.meals.filter(m => m.data.batchId === id).reduce((s, m) => s + num(m.data.portion), 0);
+const servedFromBatch = (id, except = null) => S.meals.filter(m => m.data.batchId === id && m.id !== except).reduce((s, m) => s + num(m.data.portion), 0);
 const planFor = (day, mt) => S.plans.find(p => p.day === day && p.data.mealType === mt);
 const batchById = id => (id ? S.batches.find(b => b.id === id) : null);
 const stools = () => S.health.filter(h => h.data.type === 'stool' || (h.data.stool && !h.data.type));
@@ -86,9 +86,9 @@ const mixTitle = rows => rows
   .sort(([a], [b]) => ROLE_ORDER.indexOf(ing(a)?.role || 'veg') - ROLE_ORDER.indexOf(ing(b)?.role || 'veg'))
   .map(([k]) => ing(k)?.short || k).filter((v, i, a) => a.indexOf(v) === i).slice(0, 4).join(', ');
 
-function dayTotals(day) {
+function dayTotals(day, except = null) {
   const t = { home: 0, kibble: 0, snack: 0, addon: 0, epaDha: 0, total: 0, supplement: 0, meals: 0 };
-  for (const m of mealsOn(day)) {
+  for (const m of mealsOn(day).filter(x => x.id !== except)) {
     const d = m.data;
     t.home += num(d.homeKcal); t.kibble += num(d.kibbleKcal) + num(d.mixerKcal);
     t.addon += num(d.addonKcal); t.epaDha += num(d.epaDha);
@@ -215,7 +215,7 @@ function mealListHTML(meals, { allowDelete = true } = {}) {
       const main = `<div><strong>${esc(d.mealType || 'Meal')}</strong> <span class="muted small">${d.time ? timeOf(d.time) : ''}${d.by ? ' · ' + esc(who(d.by)) : ''}</span></div>${lines.map(l => `<div class="small">${l}</div>`).join('')}`;
       const right = `<span class="num nowrap"><strong>${fmt(d.totalKcal)}</strong> <span class="muted small">kcal</span></span>`;
       return allowDelete
-        ? itemRow(m.id, main, right, `<button class="btn small danger" data-action="del" data-id="${m.id}" data-what="entry">Delete</button>`)
+        ? itemRow(m.id, main, right, `<button class="btn small" data-action="meal-edit" data-id="${m.id}">Edit</button><button class="btn small danger" data-action="del" data-id="${m.id}" data-what="entry">Delete</button>`)
         : `<li><div>${main}</div><div class="r">${right}</div></li>`;
     }).join('')}</ul>`;
 }
@@ -292,10 +292,12 @@ function scaleHintHTML(e, target, scope) {
     <div class="btn-row"><button class="btn small" data-action="mix-scale" data-scope="${scope}" data-t="${C.round(target, 1)}">Scale to ${fmt(target)} kcal</button></div></div>`;
 }
 
+// A saved "cooked in broth" version marked as the usual one replaces the plain ingredient.
+const preferredKey = k => Object.entries(S.settings.customIngredients || {}).find(([, v]) => v.baseKey === k && v.preferred)?.[0] || k;
 function newMixItems(recipe, kcal) {
   return C.scaleRecipe(recipe, kcal, S.settings).items
     .filter(i => ing(i.key)?.role !== 'fishoil') // given as Grizzly pumps instead
-    .map(i => ({ key: i.key, grams: roundG(i.grams) }));
+    .map(i => ({ key: preferredKey(i.key), grams: roundG(i.grams) }));
 }
 const evalDraft = d => C.evaluateMix(d.items, S.settings, { templateId: d.templateId, customRecipes: custom() });
 
@@ -308,7 +310,7 @@ function batchHintHTML(draft, kcal) {
   const b = batchById(draft.batchId);
   if (!b || kcal <= 0 || !b.data.kcalPerGram) return '';
   const portion = kcal / b.data.kcalPerGram;
-  const rem = num(b.data.mixGrams) - servedFromBatch(b.id);
+  const rem = num(b.data.mixGrams) - servedFromBatch(b.id, draft.editId);
   return `<div class="alert info small">From batch <strong>${esc(b.data.title || b.data.recipeTitle)}</strong>: weigh about <strong>${gr(portion)} g</strong> of the mixed batch (${gr(Math.max(0, rem))} g left).${portion > rem + 1 ? ' <strong>Not enough left in the batch.</strong>' : ''}</div>`;
 }
 function mixTitleOf(e, draft) {
@@ -387,10 +389,10 @@ function omegaHTML(t, p) {
 }
 
 function addonSettingsHTML(s) {
-  const g = C.addonInfo('grizzly', s), dq = C.addonInfo('dasuquin', s), a = s.addons || {};
+  const g = C.addonInfo('grizzly', s), dq = C.addonInfo('dasuquin', s), br = C.addonInfo('broth', s), a = s.addons || {};
   const num2 = (name, v, step = 'any') => `<input type="number" inputmode="decimal" min="0" step="${step}" name="${name}" value="${esc(v ?? '')}">`;
   return `<section class="card">
-    <h2>Grizzly oil & mixer</h2>
+    <h2>Add-ons: oil, broth & mixer</h2>
     <p class="small muted">Feed pre-fills these at each meal, and their calories come out of the daily meal budget.</p>
     <h3>${esc(g.name)}</h3>
     <div class="grid3">
@@ -399,6 +401,13 @@ function addonSettingsHTML(s) {
       <div class="field"><label>Teaspoons per pump</label>${num2('ad-grizzly-tpp', a.grizzly?.tspPerPump ?? 0.7, '0.05')}</div>
     </div>
     <p class="small muted">Label: 37 kcal and 815 mg EPA+DHA per teaspoon. One pump stroke is about 0.7 tsp (label), so 1 pump ≈ <strong>${fmt(g.kcal, 1)} kcal</strong> and ${fmt(g.epaDha)} mg EPA+DHA. Label dose for 51–75 lb: 2 pumps a day.</p>
+    <h3>Bone broth topper</h3>
+    <div class="grid3">
+      <div class="field"><label>Broth</label><select name="ad-broth-product">${Object.entries(BROTHS).filter(([k]) => k !== 'water').map(([k, b]) => `<option value="${k}" ${(a.broth?.product || 'brutus_chicken') === k ? 'selected' : ''}>${esc(b.short)}</option>`).join('')}</select></div>
+      <div class="field"><label>Cups at breakfast</label>${num2('ad-broth-breakfast', a.broth?.breakfast, '0.25')}</div>
+      <div class="field"><label>Cups at dinner</label>${num2('ad-broth-dinner', a.broth?.dinner, '0.25')}</div>
+    </div>
+    <p class="small muted">${esc(br.brothName)}: about <strong>${fmt(br.kcal, 1)} kcal per cup</strong>${C.brothPerCup(a.broth?.product).src ? `. ${esc(C.brothPerCup(a.broth?.product).src)}` : ''} Poured over the food; it isn't part of the Balance IT recipe. Only use broths made for dogs: broths for people usually contain onion or garlic.</p>
     <p class="small muted">${esc(dq.short)} is logged as a snack (quick-pick below). Its calories aren't on the bag, so ${fmt(dq.kcal || 25)} kcal per chew is an estimate; Nutramax (1-888-886-6442) can confirm.</p>
     <h3>Mixer / topper</h3>
     <div class="grid2">
@@ -485,6 +494,31 @@ function initFeed(mealType, fromPlan) {
     notes: pr?.data.notes || '',
     showExtras: false, label: '',
   };
+}
+
+// Open Feed pre-filled with a logged meal, to change it. Saving updates the same entry.
+function feedFromMeal(m) {
+  const d = m.data, snack = d.mealType === 'Snack';
+  initFeed(snack ? 'Snack' : d.mealType);
+  const f = S.feed;
+  Object.assign(f, {
+    editId: m.id, editBy: d.by || null, editDay: m.day,
+    time: d.time ? localDT(new Date(d.time)) : f.time, notes: d.notes || '',
+    source: 'edit', label: '', planId: d.planId || null, planDay: null,
+  });
+  if (snack) {
+    const rows = (d.snacks || []).map(x => (x.fruit && FRUITS[x.fruit] ? fruitRow(x.fruit, x.grams) : { desc: x.desc || '', kcal: x.kcal ?? '' }));
+    if (num(d.treatKcal) > 0) rows.push({ desc: (d.treats || []).filter(t => t.qty > 0).map(t => `${t.qty}× ${t.name}`).join(', ') || 'Treats', kcal: C.round(num(d.treatKcal), 1) });
+    f.snacks = rows.length ? rows : [{ desc: '', kcal: '' }];
+  } else {
+    f.items = (d.items || []).map(([key, grams]) => ({ key, grams }));
+    if (!f.items.length) f.items = [{ key: '', grams: '' }];
+    Object.assign(f, {
+      templateId: d.templateId || null, batchId: d.batchId || '',
+      kibble: kibToUnit(kibGramsOf(d)), mixer: num(d.mixerGrams) || 0,
+      addons: { ...Object.fromEntries(C.ADDON_KEYS.map(k => [k, 0])), ...addonQtyOf(d) },
+    });
+  }
 }
 
 // Open Feed with a recipe's ingredients for the next meal.
@@ -626,7 +660,7 @@ function feedCalc() {
 function feedCalcHTML() {
   const f = S.feed, s = S.settings, c = feedCalc(), p = plan();
   const day = (f.time || '').slice(0, 10) || C.todayStr();
-  const before = dayTotals(day);
+  const before = dayTotals(day, f.editId);
   const after = before.total + c.total;
   if (c.snack) {
     const allergy = c.snacks.some(x => ALLERGY.test(x.desc)) ? '<div class="alert bad">Contains blueberry: Chibii is allergic to blueberries.</div>' : '';
@@ -637,7 +671,7 @@ function feedCalcHTML() {
       ${snackLeft < 0 ? '<div class="alert warn small">Over the snack budget. Consider trimming the next meal a little.</div>' : ''}`;
   }
   const mealTarget = p.perMeal.home + p.perMeal.kibble + C.addonTotals(C.addonDefaults(s, f.mealType), s).kcal;
-  const parts = [`home-cooked ${fmt(c.home)}`, `kibble ${fmt(c.kibbleKcal)}`, c.mixerKcal > 0 ? `${esc(mixerShort())} ${fmt(c.mixerKcal)}` : '', c.addonKcal > 0 ? `Grizzly ${fmt(c.addonKcal)}` : ''].filter(Boolean).join(' · ');
+  const parts = [`home-cooked ${fmt(c.home)}`, `kibble ${fmt(c.kibbleKcal)}`, c.mixerKcal > 0 ? `${esc(mixerShort())} ${fmt(c.mixerKcal)}` : '', c.addonKcal > 0 ? `add-ons ${fmt(c.addonKcal)}` : ''].filter(Boolean).join(' · ');
   return `
     ${batchHintHTML(f, c.home)}${mixStatusHTML(c.e, 'feed')}${scaleHintHTML(c.e, p.perMeal.home, 'feed')}
     <div class="supp"><div><div class="l">${esc(productLabel())}${c.rateSource === 'estimate' ? ' (estimate)' : ''}</div><div class="small">mix in after warming</div></div><div class="v">${fmt(c.supp, 2)} g</div></div>
@@ -651,7 +685,8 @@ VIEWS.feed = () => {
   const f = S.feed, s = S.settings, p = plan();
   const head = `
   <section class="card">
-    <div class="card-head"><h2>Feed</h2><button class="btn small" data-action="feed-cancel">Cancel</button></div>
+    <div class="card-head"><h2>${f.editId ? 'Edit meal' : 'Feed'}</h2><button class="btn small" data-action="feed-cancel">Cancel</button></div>
+    ${f.editId ? `<p class="small muted">Changing the ${esc(f.mealType.toLowerCase())} logged ${dayLabel(f.editDay)}. Saving replaces it.</p>` : ''}
     <div class="seg">${['Breakfast', 'Dinner', 'Snack'].map(m => `<button data-action="feed-meal" data-v="${m}" aria-pressed="${f.mealType === m}">${m}</button>`).join('')}</div>
   </section>`;
   const timeField = `<div class="field"><label for="f-time">Time</label><input id="f-time" type="datetime-local" name="time" value="${esc(f.time)}" data-live="feed"></div>`;
@@ -673,14 +708,14 @@ VIEWS.feed = () => {
       ${more('Time, notes & calorie tips', `${timeField}${notesField}<p class="small muted">Check the pack for kcal per piece. Rough guide: a 1 cm cube of cooked chicken is ~2 kcal. Quick-picks are set in Settings.</p>`)}
     </section>
     <section class="card" id="feed-calc">${feedCalcHTML()}</section>
-    <button class="btn primary block" data-action="feed-save">Save snack</button>`;
+    <button class="btn primary block" data-action="feed-save">${f.editId ? 'Save changes' : 'Save snack'}</button>`;
   }
 
   const addonQty = Object.fromEntries(FEED_ADDONS.map(k => [k, f.addons?.[k]]));
   const summary = [
     `Kibble <strong>${kibFmt(kibFromUnit(f.kibble))}</strong>`,
     `${esc(mixerShort())} <strong>${gr(num(f.mixer))} g</strong>`,
-    addonList(addonQty) ? `<strong>${esc(addonList(addonQty))}</strong>` : 'no Grizzly oil',
+    addonList(addonQty) ? `<strong>${esc(addonList(addonQty))}</strong>` : 'no add-ons',
     timeOf(f.time),
   ].join(' · ');
   const extras = `<div class="grid2">
@@ -697,16 +732,17 @@ VIEWS.feed = () => {
     <div class="card-head"><h3>Home-cooked</h3>${f.source !== 'plan' && planFor(C.todayStr(), f.mealType) ? `<a href="#" class="small" data-action="feed-from-plan">Use today's plan</a>` : ''}</div>
     ${f.source === 'plan' ? `<p class="small muted">From the meal plan${f.planDay && f.planDay !== C.todayStr() ? ` for ${dayLabel(f.planDay)}` : ''}. Change anything to match what he ate.</p>`
       : f.source === 'recipe' ? `<p class="small muted">From ${esc(f.label)}. Change anything to match what he ate.</p>` : ''}
+    ${f.source === 'edit' && f.items.some(i => i.key) ? '<p class="small muted">As logged. Change anything to match what he ate; the Balance IT amount updates.</p>' : ''}
     ${mixEditorHTML('feed', f, p.perMeal.home)}
   </section>
 
   <section class="card">
-    <div class="card-head"><h3>Kibble, mixer & oil</h3><button class="btn small" data-action="feed-extras">${f.showExtras ? 'Done' : 'Edit'}</button></div>
+    <div class="card-head"><h3>Kibble, mixer & add-ons</h3><button class="btn small" data-action="feed-extras">${f.showExtras ? 'Done' : 'Edit'}</button></div>
     ${f.showExtras ? extras : `<p class="small" style="margin:0">${summary}${f.notes ? ` · <span class="muted">${esc(f.notes)}</span>` : ''}</p>`}
   </section>
 
   <section class="card" id="feed-calc">${feedCalcHTML()}</section>
-  <button class="btn primary block" data-action="feed-save">Save ${esc(f.mealType.toLowerCase())}</button>`;
+  <button class="btn primary block" data-action="feed-save">${f.editId ? 'Save changes' : `Save ${esc(f.mealType.toLowerCase())}`}</button>`;
 };
 
 // ---------- COOK ----------
@@ -916,7 +952,9 @@ function buildResult() {
   const keys = [...b.proteins, ...b.carbs, ...b.veg, ...(b.oil ? [b.oil] : [])];
   const match = C.matchingRecipe(keys, b.style, custom(), S.settings);
   let dayItems;
-  if (match) dayItems = C.scaleRecipe(match, p.home, S.settings).items.filter(i => ing(i.key)?.role !== 'fishoil').map(i => ({ key: i.key, grams: i.grams }));
+  // keep the variant that was picked (e.g. rice cooked in broth) in place of the recipe's plain one
+  const picked = k => keys.find(x => x !== k && C.canonKey(x, S.settings) === k) || k;
+  if (match) dayItems = C.scaleRecipe(match, p.home, S.settings).items.filter(i => ing(i.key)?.role !== 'fishoil').map(i => ({ key: picked(i.key), grams: i.grams }));
   else {
     const r = C.buildRecipe(b, p.home, S.settings);
     if (!r) return null;
@@ -976,8 +1014,62 @@ VIEWS.recipe = () => {
     ${match ? `<div class="btn-row" style="margin:0">${b.proteins.length + b.carbs.length + b.veg.length ? '<button class="btn small" data-action="build-clear">Clear picks</button>' : ''}</div>`
       : `<div class="field" style="margin:0"><label>Style</label><div class="seg">${Object.entries(C.BUILD_STYLES).map(([k, v]) => `<button data-action="build-style" data-v="${k}" aria-pressed="${b.style === k}">${v.label}</button>`).join('')}</div></div>`}
   </section>
-  <section class="card" id="build-out">${match ? matchOutHTML() : buildOutHTML()}</section>`;
+  <section class="card" id="build-out">${match ? matchOutHTML() : buildOutHTML()}</section>
+  ${preparedCardHTML()}`;
 };
+
+// ---------- PREPARED INGREDIENTS (e.g. rice cooked in broth) ----------
+const prepState = () => (S.prep ||= { base: 'rice_white_cooked', dryCups: 1, liquids: [{ broth: 'brutus_chicken', cups: 2 }], cookedG: '', name: '', preferred: true, ck: '', cp: '', cf: '' });
+const prepLiquids = P => P.liquids.map(l => ({
+  broth: l.broth, grams: num(l.cups) * BROTH_G_PER_CUP,
+  custom: l.broth === 'custom' ? { kcal: num(P.ck) / 10, protein: num(P.cp), fat: num(P.cf), carb: 0, la: 0, short: 'other broth' } : null,
+}));
+const prepCalc = P => C.preparedNutrition(P.base, num(P.dryCups) * DRY_BASES[P.base].gPerCup, prepLiquids(P), num(P.cookedG));
+const prepAutoName = P => `${DRY_BASES[P.base].name.replace(/ \(.*\)/, '')} cooked in ${[...new Set(P.liquids.filter(l => num(l.cups) > 0).map(l => (l.broth === 'custom' ? 'broth' : BROTHS[l.broth]?.short || l.broth)))].join(' + ') || 'water'}`;
+function prepOutHTML() {
+  const P = prepState(), r = prepCalc(P), plain = INGREDIENTS[P.base];
+  if (!r) return '<p class="small muted">Enter the dry amount.</p>';
+  const diff = r.kcal - plain.kcal;
+  return `<table class="small">
+      <tr><th>Per 100 g cooked</th><th class="r">This</th><th class="r">In water</th></tr>
+      <tr><td>Calories</td><td class="r"><strong>${fmt(r.kcal)} kcal</strong></td><td class="r">${fmt(plain.kcal)} kcal</td></tr>
+      <tr><td>Protein</td><td class="r">${fmt(r.protein, 1)} g</td><td class="r">${fmt(plain.protein, 1)} g</td></tr>
+      <tr><td>Fat</td><td class="r">${fmt(r.fat, 1)} g</td><td class="r">${fmt(plain.fat, 1)} g</td></tr>
+      <tr><td>Linoleic acid</td><td class="r">${fmt(r.la, 2)} g</td><td class="r">${fmt(plain.la, 2)} g</td></tr>
+    </table>
+    <p class="small muted">Cooked weight ${r.estimated ? `estimated at about <strong>${gr(r.cookedG)} g</strong> (weigh it for a closer number)` : `${gr(r.cookedG)} g (weighed)`} · ${diff >= 0 ? '+' : ''}${fmt(diff)} kcal per 100 g compared with cooking in water.${Math.abs(r.fat - plain.fat) < 0.5 ? ' Broth adds very little fat, so it won\'t change the fat or linoleic-acid checks; corn oil (or skin-on chicken) does.' : ''}</p>`;
+}
+function preparedCardHTML() {
+  const P = prepState(), saved = Object.entries(S.settings.customIngredients || {}).filter(([, v]) => v.baseKey);
+  const base = DRY_BASES[P.base];
+  const liquidRow = (l, i) => `<div class="mix-row">
+      <select data-action-change="prep-liquid" data-idx="${i}" aria-label="Liquid ${i + 1}">${Object.entries(BROTHS).map(([k, b]) => `<option value="${k}" ${l.broth === k ? 'selected' : ''}>${esc(b.short)}</option>`).join('')}<option value="custom" ${l.broth === 'custom' ? 'selected' : ''}>Other dog broth (from its label)</option></select>
+      <input type="number" inputmode="decimal" step="0.25" min="0" value="${esc(l.cups)}" data-live="prep" data-idx="${i}" name="cups" aria-label="Cups of liquid" placeholder="cups">
+      <button class="icon-btn" data-action="prep-liquid-del" data-idx="${i}" aria-label="Remove">✕</button>
+    </div>`;
+  const body = `
+    <p class="small muted">Cooking rice or oats in broth instead of water adds the broth's calories. Enter how you cook it and save it as its own ingredient; it then counts as that grain for Balance IT recipes, with its own calories.</p>
+    <div class="grid2">
+      <div class="field"><label for="prep-base">Grain</label><select id="prep-base" data-action-change="prep-base">${Object.entries(DRY_BASES).map(([k, b]) => `<option value="${k}" ${P.base === k ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}</select></div>
+      <div class="field"><label for="prep-dry">Dry amount</label><div class="inline"><input id="prep-dry" type="number" inputmode="decimal" step="0.25" min="0" name="dryCups" value="${esc(P.dryCups)}" data-live="prep"><span class="unit">cups</span></div></div>
+    </div>
+    <label class="small">Cooking liquid <span class="muted">(cups)</span></label>
+    <div class="mix-rows">${P.liquids.map(liquidRow).join('')}</div>
+    <div class="btn-row"><button class="btn small" data-action="prep-liquid-add">+ Add liquid</button></div>
+    ${P.liquids.some(l => l.broth === 'custom') ? `<div class="grid3">
+      <div class="field"><label>kcal per kg</label><input type="number" inputmode="decimal" step="any" min="0" name="ck" value="${esc(P.ck)}" data-live="prep"></div>
+      <div class="field"><label>Protein %</label><input type="number" inputmode="decimal" step="any" min="0" name="cp" value="${esc(P.cp)}" data-live="prep"></div>
+      <div class="field"><label>Fat %</label><input type="number" inputmode="decimal" step="any" min="0" name="cf" value="${esc(P.cf)}" data-live="prep"></div>
+    </div>` : ''}
+    <div class="field"><label for="prep-cooked">Cooked weight <span class="muted small">(optional: weigh the cooked grain without the pot)</span></label><div class="inline"><input id="prep-cooked" type="number" inputmode="decimal" step="1" min="0" name="cookedG" value="${esc(P.cookedG)}" data-live="prep" placeholder="estimate"><span class="unit">g</span></div></div>
+    <div id="prep-out">${prepOutHTML()}</div>
+    <div class="field"><label for="prep-name">Name</label><input id="prep-name" name="name" value="${esc(P.name)}" placeholder="${esc(prepAutoName(P))}" data-live="prep"></div>
+    <label class="small check"><input type="checkbox" name="preferred" data-live="prep" ${P.preferred ? 'checked' : ''}> Use this instead of plain ${esc(base.name.toLowerCase())} when I start from a recipe</label>
+    <div class="btn-row"><button class="btn primary" data-action="prep-save">Save ingredient</button></div>
+    <p class="small muted">${P.liquids.map(l => BROTHS[l.broth]?.src).filter(Boolean).map(esc).join(' ')}</p>`;
+  const list = saved.length ? `<h3>Saved</h3><ul class="list">${saved.map(([k, v]) => `<li><span>${esc(v.name)} · ${fmt(v.kcal)} kcal/100 g${v.preferred ? ' · <strong>used in recipes</strong>' : ''}</span><button class="btn small danger" data-action="ing-del" data-k="${esc(k)}">Remove</button></li>`).join('')}</ul>` : '';
+  return `<section class="card">${more('🍲 Cooked in broth: make a prepared ingredient', body + list, { key: 'prep-box', open: !!S.prepOpen })}</section>`;
+}
 
 VIEWS.recipes = () => {
   const s = S.settings, p = plan();
@@ -1378,6 +1470,36 @@ const ACTIONS = {
   },
   'start-meal': el => { initFeed(el.dataset.v); go('feed'); },
   'feed-cancel': () => { S.feed = null; go('today'); },
+  'prep-liquid-add': () => { prepState().liquids.push({ broth: 'water', cups: '' }); render(); },
+  'prep-liquid-del': el => { const P = prepState(); P.liquids.splice(Number(el.dataset.idx), 1); if (!P.liquids.length) P.liquids.push({ broth: 'water', cups: '' }); render(); },
+  async 'prep-save'() {
+    const P = prepState(), r = prepCalc(P);
+    if (!r) { toast('Enter the dry amount first'); return; }
+    if (P.liquids.some(l => l.broth === 'custom' && num(l.cups) > 0) && !(num(P.ck) > 0)) { toast("Enter the other broth's kcal per kg from its label"); return; }
+    const name = (P.name || '').trim() || prepAutoName(P);
+    if (ALLERGY.test(name)) { toast('Chibii is allergic to blueberries'); return; }
+    const key = 'prep_' + name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
+    const plain = INGREDIENTS[P.base];
+    const cups = n => `${fmt(n, n % 1 ? ((n * 10) % 1 ? 2 : 1) : 0)} cup${n === 1 ? '' : 's'}`;
+    const liquidText = P.liquids.filter(l => num(l.cups) > 0).map(l => `${cups(num(l.cups))} ${l.broth === 'custom' ? 'other broth' : BROTHS[l.broth]?.short || l.broth}`).join(' + ');
+    const ci = { ...(S.settings.customIngredients || {}) };
+    if (P.preferred) for (const k of Object.keys(ci)) if (ci[k].baseKey === P.base && ci[k].preferred) ci[k] = { ...ci[k], preferred: false };
+    ci[key] = {
+      name, short: name, role: plain.role, kcal: C.round(r.kcal, 1), protein: r.protein, fat: r.fat, carb: r.carb, la: r.la,
+      baseKey: P.base, preferred: !!P.preferred,
+      prepared: { dryCups: num(P.dryCups), liquids: P.liquids, cookedG: C.round(r.cookedG), estimated: r.estimated },
+      tip: `${cups(num(P.dryCups))} dry ${DRY_BASES[P.base].name.toLowerCase()} cooked in ${liquidText || 'water'}. Weigh after cooking.`,
+    };
+    await save({ kind: 'settings', ...settingsRec({ ...S.settings, customIngredients: ci }) }, `Saved "${name}"`);
+    S.prep = null;
+    render();
+  },
+  'meal-edit': el => {
+    const m = S.meals.find(x => x.id === el.dataset.id);
+    if (!m) return;
+    feedFromMeal(m);
+    go('feed');
+  },
   'feed-extras': () => { S.feed.showExtras = !S.feed.showExtras; render(); },
   'mix-scale': el => {
     const d = draftOf(el.dataset.scope), e = evalDraft(d), target = Number(el.dataset.t);
@@ -1430,7 +1552,7 @@ const ACTIONS = {
   },
   'feed-meal': el => {
     const v = el.dataset.v, f = S.feed;
-    const untouched = f.source === 'plan' || !f.items.some(i => i.key);
+    const untouched = !f.editId && (f.source === 'plan' || !f.items.some(i => i.key));
     if (v !== 'Snack' && v !== f.mealType && untouched) { const time = f.time; initFeed(v); S.feed.time = time; }
     else S.feed.mealType = v;
     if (S.tab !== 'feed') go('feed'); else render();
@@ -1582,7 +1704,7 @@ const ACTIONS = {
       data = { time: time.toISOString(), mealType: 'Snack', snacks: c.snacks, snackKcal: C.round(c.snackKcal, 1), totalKcal: C.round(c.snackKcal, 1), notes: f.notes, by: S.user?.email || null };
     } else {
       if (c.status === 'off' && !confirm('This mix failed a safety check, so the supplement amount may not balance it. Save anyway?')) return;
-      if (MAIN_MEALS.includes(f.mealType) && mealsOn(C.todayStr(time)).some(m => m.data.mealType === f.mealType)
+      if (MAIN_MEALS.includes(f.mealType) && mealsOn(C.todayStr(time)).some(m => m.data.mealType === f.mealType && m.id !== f.editId)
         && !confirm(`${f.mealType} is already logged for that day. Log another?`)) return;
       data = {
         time: time.toISOString(), mealType: f.mealType, source: f.source,
@@ -1599,7 +1721,10 @@ const ACTIONS = {
         totalKcal: C.round(c.total, 1), notes: f.notes, by: S.user?.email || null,
       };
     }
-    await save({ kind: 'meal', day: C.todayStr(time), data }, c.snack ? 'Snack saved' : `Saved · give ${fmt(c.supp, 2)} g ${productLabel()}`);
+    if (f.editId) Object.assign(data, { by: f.editBy ?? data.by, editedBy: S.user?.email || null, editedAt: new Date().toISOString() });
+    const msg = f.editId ? (c.snack ? 'Changes saved' : `Changes saved · ${fmt(c.supp, 2)} g ${productLabel()}`)
+      : c.snack ? 'Snack saved' : `Saved · give ${fmt(c.supp, 2)} g ${productLabel()}`;
+    await save({ ...(f.editId ? { id: f.editId } : {}), kind: 'meal', day: C.todayStr(time), data }, msg);
     S.feed = null;
     go('today');
   },
@@ -1725,6 +1850,8 @@ const CHANGE = {
     } catch (e) { L.error = e.message || String(e); }
     L.busy = null; render();
   },
+  'prep-base': el => { if (DRY_BASES[el.value]) { prepState().base = el.value; render(); } },
+  'prep-liquid': el => { prepState().liquids[Number(el.dataset.idx)].broth = el.value; render(); },
   'mix-template': el => {
     if (!el.value) return;
     const scope = el.dataset.scope, d = draftOf(scope);
@@ -1790,6 +1917,13 @@ const LIVE = {
     delete row.pick; delete row.count; // typed by hand: no longer a quick-pick counter
     $('#feed-calc').innerHTML = feedCalcHTML();
   },
+  prep: el => {
+    const P = prepState();
+    if (el.name === 'cups') P.liquids[Number(el.dataset.idx)].cups = el.value;
+    else P[el.name] = el.type === 'checkbox' ? el.checked : el.value;
+    const out = $('#prep-out'); if (out) out.innerHTML = prepOutHTML();
+    const nm = $('#prep-name'); if (nm) nm.placeholder = prepAutoName(P);
+  },
   stool: el => { S.stool[el.name] = el.value; },
   plan: el => {
     S.planEdit[el.name] = el.type === 'checkbox' ? el.checked : el.value;
@@ -1830,6 +1964,7 @@ const FORMS = {
     s.mixerKcalPerKg = num(fd.get('mixerKcalPerKg')) || DEFAULT_SETTINGS.mixerKcalPerKg;
     s.addons = {
       grizzly: { breakfast: num(fd.get('ad-grizzly-breakfast')), dinner: num(fd.get('ad-grizzly-dinner')), tspPerPump: num(fd.get('ad-grizzly-tpp')) || 0.7 },
+      broth: { breakfast: num(fd.get('ad-broth-breakfast')), dinner: num(fd.get('ad-broth-dinner')), product: BROTHS[fd.get('ad-broth-product')] ? fd.get('ad-broth-product') : 'brutus_chicken' },
       dasuquin: { ...(S.settings.addons?.dasuquin || {}), breakfast: 0, dinner: 0 }, // logged as a snack now
     };
     for (const k of ['kibbleName', 'supplementProduct', 'vetTargetRange', 'healthNotes']) s[k] = fd.get(k) ?? s[k];

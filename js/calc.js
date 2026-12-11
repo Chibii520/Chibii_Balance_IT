@@ -1,4 +1,4 @@
-import { INGREDIENTS, RECIPES, AAFCO_PER_1000, LA_TARGET_PER_1000, ADDONS } from './data.js?v=20261210a';
+import { INGREDIENTS, RECIPES, AAFCO_PER_1000, LA_TARGET_PER_1000, ADDONS, BROTHS, DRY_BASES, BROTH_G_PER_CUP } from './data.js?v=20261210b';
 
 export const round = (n, d = 0) => {
   if (n == null || !isFinite(n)) return 0;
@@ -9,6 +9,30 @@ export const round = (n, d = 0) => {
 export function ingredient(key, settings) {
   return INGREDIENTS[key] || settings?.customIngredients?.[key] || null;
 }
+
+// A prepared ingredient (e.g. rice cooked in broth) stands in for its plain version (baseKey) when
+// matching Balance IT recipes, while its own nutrition is used for calories.
+export function canonKey(key, settings) {
+  return ingredient(key, settings)?.baseKey || key;
+}
+
+// Nutrition per 100 g of a grain cooked in broth/water.
+// dryG: grams of dry grain; liquids: [{ broth, grams }]; cookedG: weighed cooked weight (optional).
+// Without a weighed weight, the cooked weight is estimated from the plain cooked ingredient's calories.
+export function preparedNutrition(baseKey, dryG, liquids, cookedG) {
+  const dry = DRY_BASES[baseKey], plain = INGREDIENTS[baseKey];
+  if (!dry || !(dryG > 0)) return null;
+  const est = dryG * dry.kcal / plain.kcal;
+  const weight = cookedG > 0 ? cookedG : est;
+  const tot = { kcal: 0, protein: 0, fat: 0, carb: 0, la: 0 };
+  const add = (src, g) => { for (const k in tot) tot[k] += (src[k] || 0) * g / 100; };
+  add(dry, dryG);
+  let liquidG = 0;
+  for (const l of liquids || []) { const b = BROTHS[l.broth] || l.custom; if (b && l.grams > 0) { add(b, l.grams); liquidG += l.grams; } }
+  const per100 = Object.fromEntries(Object.entries(tot).map(([k, v]) => [k, round(v / weight * 100, 2)]));
+  return { ...per100, cookedG: weight, estimated: !(cookedG > 0), liquidG, plainKcal: plain.kcal };
+}
+export const brothPerCup = key => { const b = BROTHS[key] || BROTHS.brutus_chicken; return { ...b, kcalPerCup: b.kcal * BROTH_G_PER_CUP / 100 }; };
 
 export function allRecipes(customRecipes = []) {
   return [...RECIPES, ...customRecipes];
@@ -176,6 +200,7 @@ export function addonInfo(key, s) {
     const tsp = num(cfg.tspPerPump) || 0.7; // label: one pump stroke = approx. 0.7 tsp
     return { key, ...a, kcal: a.kcalPerTsp * tsp, epaDha: a.epaDhaPerTsp * tsp };
   }
+  if (key === 'broth') { const b = brothPerCup(cfg.product); return { key, ...a, kcal: b.kcalPerCup, epaDha: 0, brothName: b.short }; }
   return { key, ...a, kcal: num(cfg.kcalPerChew), epaDha: a.epaDha || 0 };
 }
 export const ADDON_KEYS = Object.keys(ADDONS);
@@ -248,7 +273,7 @@ export function evaluate(recipe, actualItems, settings) {
   };
 
   const actualMap = new Map();
-  for (const [key, g] of actualItems) actualMap.set(key, (actualMap.get(key) || 0) + (Number(g) || 0));
+  for (const [key0, g] of actualItems) { const key = canonKey(key0, settings); actualMap.set(key, (actualMap.get(key) || 0) + (Number(g) || 0)); }
 
   for (const [key, g] of recipe.items) {
     const ing = ingredient(key, settings);
@@ -389,7 +414,7 @@ export function buildRecipe({ proteins = [], carbs = [], veg = [], oil = 'corn_o
 
 // A saved Balance IT recipe that uses exactly these ingredients (ignoring its fish oil), closest in style.
 export function matchingRecipe(keys, style, customRecipes = [], settings) {
-  const want = [...new Set(keys)].sort().join('|');
+  const want = [...new Set(keys.map(k => canonKey(k, settings)))].sort().join('|');
   const st = BUILD_STYLES[style] || BUILD_STYLES.lean;
   const cands = allRecipes(customRecipes).filter(r =>
     [...new Set(r.items.map(([k]) => k).filter(k => ingredient(k, settings)?.role !== 'fishoil'))].sort().join('|') === want);
@@ -410,7 +435,7 @@ export function rankRecipes(keys, customRecipes = [], settings) {
   const I = k => ingredient(k, settings);
   const fam = k => (I(k)?.role === 'protein' ? (I(k).rateRef || k) : k);
   const food = k => I(k) && !['oil', 'fishoil'].includes(I(k).role);
-  const picked = [...new Set(keys)].filter(food);
+  const picked = [...new Set(keys.map(k => canonKey(k, settings)))].filter(food);
   if (!picked.length) return [];
   const pickedProt = new Set(picked.filter(k => I(k).role === 'protein').map(fam));
   const out = [];

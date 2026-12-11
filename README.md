@@ -138,12 +138,14 @@ Results are a starting point: always compare the calories with the bag before sa
 |---|---|---|
 | Weekend / any time | **Plan** | One row per day: tap Breakfast or Dinner to plan it from a batch or recipe, then change the ingredients as needed. "Also use for this week's empty…" copies it forward. |
 | Picking a recipe | **Recipe → Find / build** or **All recipes** | Tap the ingredients you have to find the matching Balance IT recipe, build a custom one, or browse the saved recipes. **Feed this meal** opens Feed already filled in. |
-| Cooking day | **Recipe → Cook a batch** | Set the ingredients to what you actually cooked (cooked grams) and save the batch. |
-| Breakfast / Dinner | **Today → Feed** | Feed opens filled in from today's plan. Kibble (80 g), duck mixer (0 g) and Grizzly oil (1 pump) come from your routine and are shown as one line; tap **Edit** to change them. If the home-cooked food is more than 10% off the meal's calories, **Scale to … kcal** fixes it. Check the Balance IT grams and save. |
+| Cooking day | **Recipe → Cook a batch** | Set the ingredients to what you actually cooked (cooked grams) and save the batch. Proteins include skinless or skin-on chicken breast and thigh, skirt steak and beef stew meat (USDA nutrition). |
+| Rice cooked in broth | **Recipe → Find / build → 🍲 Cooked in broth** | Enter the dry grain, the liquid (Brutus chicken broth, homemade stock, another dog broth from its label, or water) and optionally the cooked weight. Save it as its own ingredient: it counts as that grain for Balance IT recipes, with its own calories, and can replace plain rice automatically. |
+| Breakfast / Dinner | **Today → Feed** | Feed opens filled in from today's plan. Kibble (80 g), duck mixer (0 g) and Grizzly oil (1 pump) come from your routine and are shown as one line; tap **Edit** to change them (a bone broth topper can be added there or pre-filled from Settings). If the home-cooked food is more than 10% off the meal's calories, **Scale to … kcal** fixes it. Check the Balance IT grams and save. |
 | Snacks | **Today → + Snack or treat** | Tap a quick-pick (chicken paw, Dasuquin chew…), tap a fruit under **🍎 Add fruit** and adjust its grams (calories per USDA FoodData Central), use **🔍 Look up a new snack** (brand name, or up to 4 label photos taken with the camera or picked from the gallery; needs setup step 5), or type a description and estimated kcal. Blueberries are left out because Chibii is allergic. |
 | After a walk | **Health → Stool & symptoms** | Pick the consistency. Colour, mucus, blood and a photo (take one or choose from the library) are one tap away. Red flags are highlighted, and each entry shows what he ate in the previous 36 h. |
+| Fixing a logged meal | **Today → Today's log** | Tap a meal, then **Edit** to change it (ingredients, kibble, add-ons, time, snacks). Saving replaces the entry. |
 | Any time | **Health → Weight & calories** | Calories against target (14/30-day chart), day-by-day history, and weigh-ins. |
-| Settings | **⚙️ (top right)** | Calorie target, kibble per meal, Grizzly pumps, snack quick-picks, custom ingredients, health notes. |
+| Settings | **⚙️ (top right)** | Calorie target, kibble per meal, Grizzly pumps, bone broth topper (cups per meal), snack quick-picks, custom ingredients, health notes. |
 
 Tap any logged item to show its Delete (or Finished) button.
 
