@@ -1,6 +1,6 @@
 // Chibii Meals: snack lookup (Supabase Edge Function "snack-lookup").
 // Looks up a dog treat's calories and nutrition facts, either by brand/product name (Claude searches
-// the web) or from a photo of the bag's label (Claude reads it). Only signed-in household members can call it.
+// the web) or from up to 4 photos of the bag (Claude reads the label). Only signed-in household members can call it.
 //
 // Setup (once): Supabase Dashboard -> Edge Functions -> Secrets -> add ANTHROPIC_API_KEY.
 // Then deploy this file as a function named "snack-lookup" (Dashboard editor, or `supabase functions deploy snack-lookup`).
@@ -15,7 +15,8 @@ const CORS = {
 const reply = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...CORS, "Content-Type": "application/json" } });
 
-const MAX_IMAGE_B64 = 6_000_000; // ~4.5 MB of JPEG; the app sends ~0.3-1 MB
+const MAX_IMAGE_B64 = 6_000_000; // ~4.5 MB of JPEG per photo; the app sends ~0.2-0.8 MB
+const MAX_IMAGES = 4;
 
 const SYSTEM = `You help a household track calories for their dog: Chibii, an 8-year-old neutered male Golden Retriever (~31 kg) on a weight-loss plan, who is allergic to blueberries.
 Find the calorie content and nutrition facts of one dog treat or snack product, then call report_treat exactly once.
@@ -69,14 +70,15 @@ Deno.serve(async (req) => {
   if (memberErr || member !== true) return reply({ error: "Sign in with a household account to look up snacks." }, 403);
 
   // 2) Validate the request.
-  let body: { mode?: string; query?: string; image?: string };
+  let body: { mode?: string; query?: string; image?: string; images?: unknown };
   try { body = await req.json(); } catch { return reply({ error: "Bad request." }, 400); }
   const mode = body.mode === "photo" ? "photo" : "name";
   const query = String(body.query ?? "").trim().slice(0, 200);
-  const image = String(body.image ?? "");
+  const images = (Array.isArray(body.images) ? body.images : body.image ? [body.image] : []).map((x) => String(x ?? ""));
   if (mode === "name" && query.length < 3) return reply({ error: "Type the brand and product name." }, 400);
-  if (mode === "photo" && (!image || image.length > MAX_IMAGE_B64 || !/^[A-Za-z0-9+/=]+$/.test(image)))
-    return reply({ error: "The photo could not be read. Try a smaller or clearer photo." }, 400);
+  if (mode === "photo" && images.length > MAX_IMAGES) return reply({ error: `Send at most ${MAX_IMAGES} photos.` }, 400);
+  if (mode === "photo" && (!images.length || images.some((im) => !im || im.length > MAX_IMAGE_B64 || !/^[A-Za-z0-9+/=]+$/.test(im))))
+    return reply({ error: "A photo could not be read. Try a smaller or clearer photo." }, 400);
 
   const apiKey = Deno.env.get("ANTHROPIC_API_KEY");
   if (!apiKey) return reply({ error: "Snack lookup isn't set up yet: add ANTHROPIC_API_KEY in Supabase Edge Function secrets." }, 500);
@@ -84,8 +86,8 @@ Deno.serve(async (req) => {
 
   const userContent: Anthropic.Beta.BetaContentBlockParam[] = mode === "photo"
     ? [
-      { type: "image", source: { type: "base64", media_type: "image/jpeg", data: image } },
-      { type: "text", text: `This is a photo of a dog treat package${query ? ` (the user says: "${query}")` : ""}. Read the product name, calorie statement, guaranteed analysis and ingredients from it, then call report_treat with source "label photo". If the calorie statement isn't visible, report found=false and say in notes which part of the bag to photograph.` },
+      ...images.map((data) => ({ type: "image" as const, source: { type: "base64" as const, media_type: "image/jpeg" as const, data } })),
+      { type: "text", text: `${images.length > 1 ? `These ${images.length} photos show the same dog treat package (for example front, back and close-ups)` : "This is a photo of a dog treat package"}${query ? ` (the user says: "${query}")` : ""}. Read the product name, calorie statement, guaranteed analysis and ingredients, combining what each photo shows, then call report_treat with source "label photo". If the calorie statement isn't visible in any photo, report found=false and say in notes which part of the bag to photograph.` },
     ]
     : [{ type: "text", text: `Look up this dog treat: "${query}". Search the web, then call report_treat.` }];
 

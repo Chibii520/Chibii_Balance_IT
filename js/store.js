@@ -56,10 +56,10 @@ class LocalBackend {
   async photoUrl() { return null; }
   async removePhoto() {}
   // Demo mode has no server, so snack lookup returns a fixed sample result.
-  async lookupSnack({ mode, query }) {
+  async lookupSnack({ mode, query, images }) {
     await new Promise(r => setTimeout(r, 600));
     return {
-      found: true, brand: 'Demo Brand', product_name: (mode === 'photo' ? 'Label photo sample' : (query || 'Sample treat')) + ' (demo result)',
+      found: true, brand: 'Demo Brand', product_name: (mode === 'photo' ? `Label photo sample (${images?.length || 1} photo${images?.length > 1 ? 's' : ''})` : (query || 'Sample treat')) + ' (demo result)',
       kcal_per_piece: 3, piece_label: 'treat', kcal_per_kg: 3000, piece_weight_g: 1,
       protein_min_pct: 10, fat_min_pct: 7, fiber_max_pct: 3, moisture_max_pct: 25,
       ingredients: 'Chicken, potatoes, vegetable glycerin, …', contains_blueberry: false,

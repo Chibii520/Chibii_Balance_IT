@@ -1,6 +1,6 @@
-import { INGREDIENTS, INGREDIENT_GROUPS, TIER_LABEL, STOOL_SCORES, STOOL_OPTIONS, DEFAULT_SETTINGS, EPA_DHA_SUL_PER_KCAL, FRUITS } from './data.js?v=20261207b';
-import * as C from './calc.js?v=20261207b';
-import { initStore, store, loadSettings } from './store.js?v=20261207b';
+import { INGREDIENTS, INGREDIENT_GROUPS, TIER_LABEL, STOOL_SCORES, STOOL_OPTIONS, DEFAULT_SETTINGS, EPA_DHA_SUL_PER_KCAL, FRUITS } from './data.js?v=20261210a';
+import * as C from './calc.js?v=20261210a';
+import { initStore, store, loadSettings } from './store.js?v=20261210a';
 
 // ---------------- helpers ----------------
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -500,19 +500,34 @@ const lookupState = () => (S.lookup ||= { q: '' });
 function lookupHTML() {
   const L = lookupState();
   return `<div class="field"><label for="lk-q">Brand and product</label><input id="lk-q" name="q" value="${esc(L.q)}" placeholder="e.g. Zuke's Mini Naturals chicken" data-live="lookup" autocomplete="off"></div>
-    <div class="btn-row">
-      <button class="btn small primary" data-action="lookup-name"${L.busy ? ' disabled' : ''}>Look up</button>
-      <label class="btn small${L.busy ? ' disabled' : ''}" style="cursor:pointer">📷 Label photo<input type="file" accept="image/*" data-action-change="lookup-photo" hidden${L.busy ? ' disabled' : ''}></label>
-    </div>
-    <p class="small muted">For a photo, show the "Calorie content" and "Guaranteed analysis" part of the bag. Always check the result against the bag before saving.</p>
+    <div class="btn-row"><button class="btn small primary" data-action="lookup-name"${L.busy ? ' disabled' : ''}>Look up by name</button></div>
+    ${lookupPhotosHTML(L)}
     ${L.busy ? `<div class="alert info small">${esc(L.busy)}</div>` : ''}
     ${L.error ? `<div class="alert warn small">${esc(L.error)}</div>` : ''}
     ${L.result ? lookupResultHTML(L) + lookupSaveHTML(L) : ''}`;
 }
+// Label photos: take or pick several (front + back + close-up), then read them together.
+const MAX_LOOKUP_PHOTOS = 4;
+function lookupPhotosHTML(L) {
+  const photos = L.photos || [], full = photos.length >= MAX_LOOKUP_PHOTOS, off = L.busy ? ' disabled' : '';
+  const pick = (label, attrs) => `<label class="btn small${L.busy || full ? ' disabled' : ''}">${label}<input type="file" accept="image/*" ${attrs} data-action-change="lookup-photo" hidden${L.busy || full ? ' disabled' : ''}></label>`;
+  return `<div class="lk-photos">
+    <div class="small"><strong>Or read the label from photos</strong> <span class="muted">(up to ${MAX_LOOKUP_PHOTOS})</span></div>
+    <p class="small muted">Photograph the back of the bag where "Calorie content", "Guaranteed analysis" and the ingredients are printed. Add the front too if the name is only there, and a close-up if the print is small.</p>
+    ${photos.length ? `<div class="lk-thumbs">${photos.map((ph, i) => `<div class="lk-thumb"><img src="${esc(ph.url)}" alt="Label photo ${i + 1}"><button class="icon-btn" data-action="lookup-photo-del" data-i="${i}" aria-label="Remove photo ${i + 1}"${off}>✕</button></div>`).join('')}</div>` : ''}
+    <div class="btn-row">
+      ${pick('📷 Take photo', 'capture="environment"')}
+      ${pick('🖼️ Choose photos', 'multiple')}
+    </div>
+    ${photos.length ? `<button class="btn primary block" data-action="lookup-photos-read"${off}>Read ${photos.length === 1 ? 'this photo' : `these ${photos.length} photos`}</button>` : ''}
+  </div>
+  <p class="small muted">Always check the result against the bag before saving.</p>`;
+}
+const lookupReset = () => { for (const ph of S.lookup?.photos || []) URL.revokeObjectURL(ph.url); S.lookup = { q: '' }; };
 const pctCell = v => (v == null ? '-' : `${fmt(v, 1)}%`);
 function lookupResultHTML(L) {
   const r = L.result;
-  if (!r.found) return `<div class="alert warn small">Couldn't find the calories for this one.${r.notes ? ' ' + esc(r.notes) : ''} Try a photo of the label, or type the kcal from the bag below.</div>`;
+  if (!r.found) return `<div class="alert warn small">Couldn't find the calories for this one.${r.notes ? ' ' + esc(r.notes) : ''} Add a photo of the back of the bag above and read again, or type the kcal from the bag below.</div>`;
   const url = /^https?:\/\//i.test(r.source_url || '') ? r.source_url : '';
   const piece = r.piece_label || 'piece';
   const needGrams = r.kcal_per_piece == null && r.kcal_per_kg > 0;
@@ -553,7 +568,7 @@ function lookupSetResult(r) {
 }
 async function lookupRun(payload) {
   const L = lookupState();
-  Object.assign(L, { busy: payload.mode === 'photo' ? 'Reading the label… (about 10–30 seconds)' : 'Searching the web… (about 15–60 seconds)', error: null, result: null });
+  Object.assign(L, { busy: payload.mode === 'photo' ? `Reading ${payload.images.length > 1 ? `${payload.images.length} photos` : 'the label'}… (about 10–40 seconds)` : 'Searching the web… (about 15–60 seconds)', error: null, result: null });
   render();
   try { lookupSetResult(await store.lookupSnack(payload)); }
   catch (e) { L.error = e.message || String(e); }
@@ -648,7 +663,7 @@ VIEWS.feed = () => {
       <h3>Snacks & extras</h3>
       ${(s.treats || []).length ? `<div class="seg" style="margin-bottom:.75rem">${s.treats.map((t, i) => `<button data-action="snack-pick" data-i="${i}">+ ${esc(t.name)} <span class="muted">${fmt(t.kcal, Number.isInteger(num(t.kcal)) ? 0 : 1)}</span></button>`).join('')}</div>` : ''}
       ${more('🍎 Add fruit', fruitPickerHTML(s), { key: 'snack-fruit' })}
-      ${more('🔍 Look up a new snack', lookupHTML(), { key: 'snack-lookup', open: !!(S.lookup?.busy || S.lookup?.result || S.lookup?.error) })}
+      ${more('🔍 Look up a new snack', lookupHTML(), { key: 'snack-lookup', open: !!(S.lookup?.busy || S.lookup?.result || S.lookup?.error || S.lookup?.photos?.length) })}
       ${f.snacks.map((x, i) => x.fruit ? fruitRowHTML(x, i) : `<div class="snack-row">
         <input name="desc" value="${esc(x.desc)}" placeholder="What (e.g. piece of apple)" data-live="snack" data-idx="${i}" aria-label="Snack description">
         <div class="inline"><input name="kcal" type="number" inputmode="decimal" step="any" min="0" value="${esc(x.kcal)}" placeholder="est. kcal" data-live="snack" data-idx="${i}" aria-label="Estimated kcal"><span class="unit">kcal</span></div>
@@ -1501,6 +1516,17 @@ const ACTIONS = {
     if ((L.q || '').trim().length < 3) { toast('Type the brand and product name'); return; }
     return lookupRun({ mode: 'name', query: L.q.trim() });
   },
+  'lookup-photo-del': el => {
+    const L = lookupState(), [ph] = (L.photos || []).splice(Number(el.dataset.i), 1);
+    if (ph) URL.revokeObjectURL(ph.url);
+    render();
+  },
+  'lookup-photos-read': () => {
+    const L = lookupState(), images = (L.photos || []).map(ph => ph.b64);
+    if (!images.length) return;
+    // `image` keeps an older deployed function working (it reads only the first photo).
+    return lookupRun({ mode: 'photo', images, image: images[0], query: (L.q || '').trim() });
+  },
   async 'lookup-use'(el) {
     const L = lookupState(), r = L.result || {};
     const name = (L.name || '').trim() || 'Snack', kcal = num(L.kcal);
@@ -1518,7 +1544,7 @@ const ACTIONS = {
     }
     const empty = S.feed.snacks.findIndex(x => !x.fruit && !x.desc && !x.kcal);
     if (empty >= 0) S.feed.snacks[empty] = row; else S.feed.snacks.push(row);
-    S.lookup = { q: '' };
+    lookupReset();
     render();
   },
   'snack-fruit': el => {
@@ -1686,13 +1712,18 @@ function download(name, text, type) {
 
 const CHANGE = {
   async 'lookup-photo'(el) {
-    const file = el.files?.[0]; if (!file) return;
-    const L = lookupState();
+    const L = lookupState(); L.photos ||= [];
+    const files = [...(el.files || [])]; if (!files.length) return;
+    const room = MAX_LOOKUP_PHOTOS - L.photos.length;
+    if (files.length > room) toast(`Up to ${MAX_LOOKUP_PHOTOS} photos: added the first ${Math.max(room, 0)}`);
     try {
-      L.busy = 'Preparing the photo…'; L.error = null; render();
-      const image = await blobToBase64(await compressImage(file, 1600));
-      await lookupRun({ mode: 'photo', image, query: (L.q || '').trim() });
-    } catch (e) { L.busy = null; L.error = e.message || String(e); render(); }
+      L.busy = files.length > 1 ? 'Preparing the photos…' : 'Preparing the photo…'; L.error = null; render();
+      for (const file of files.slice(0, Math.max(room, 0))) {
+        const blob = await compressImage(file, 1600);
+        L.photos.push({ b64: await blobToBase64(blob), url: URL.createObjectURL(blob) });
+      }
+    } catch (e) { L.error = e.message || String(e); }
+    L.busy = null; render();
   },
   'mix-template': el => {
     if (!el.value) return;
