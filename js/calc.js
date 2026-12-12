@@ -1,4 +1,4 @@
-import { INGREDIENTS, RECIPES, AAFCO_PER_1000, LA_TARGET_PER_1000, ADDONS, BROTHS, DRY_BASES, BROTH_G_PER_CUP } from './data.js?v=20261212a';
+import { INGREDIENTS, RECIPES, AAFCO_PER_1000, LA_TARGET_PER_1000, ADDONS, BROTHS, DRY_BASES, BROTH_G_PER_CUP, COOKING_FATS, COOK_METHODS, COOK_YIELD } from './data.js?v=20261212b';
 
 export const round = (n, d = 0) => {
   if (n == null || !isFinite(n)) return 0;
@@ -32,6 +32,55 @@ export function preparedNutrition(baseKey, dryG, liquids, cookedG) {
   const per100 = Object.fromEntries(Object.entries(tot).map(([k, v]) => [k, round(v / weight * 100, 2)]));
   return { ...per100, cookedG: weight, estimated: !(cookedG > 0), liquidG, plainKcal: plain.kcal };
 }
+// ---- cooking variations (e.g. skirt steak grilled with olive oil, rice cooked in broth) ----
+// spec: { base, method, fat, fatAmt, fatUnit ('tsp'|'tbsp'), keep, rawG, cookedG, dryCups, liquids }
+// Returns nutrition per 100 g of the food as served, plus what the cooking fat adds.
+const MOIST_RE = /boiled|stewed|simmered|braised|poached|steamed|canned|in water/i;
+const DRY_RE = /grilled|roasted|broiled|baked|pan|seared|dry heat/i;
+export const DRY_HEAT_FACTOR = 1.08; // USDA chicken breast: 151 kcal/100 g stewed vs 165 roasted
+export function methodInfo(role, method) {
+  return (COOK_METHODS[role] || COOK_METHODS.veg).find(m => m[0] === method) || null;
+}
+export function variationNutrition(spec) {
+  const base = INGREDIENTS[spec.base];
+  if (!base) return null;
+  const K = ['kcal', 'protein', 'fat', 'carb', 'la'];
+  const dry = DRY_BASES[spec.base];
+  let per100, weight = 0, estimated = false, factor = 1;
+  if (dry) {
+    const liquids = (spec.liquids || []).map(l => ({
+      broth: l.broth, grams: num(l.cups) * BROTH_G_PER_CUP,
+      custom: l.broth === 'custom' ? { kcal: num(spec.ck) / 10, protein: num(spec.cp), fat: num(spec.cf), carb: 0, la: 0 } : null,
+    }));
+    const r = preparedNutrition(spec.base, num(spec.dryCups) * dry.gPerCup, liquids, num(spec.cookedG));
+    if (!r) return null;
+    per100 = Object.fromEntries(K.map(k => [k, r[k]]));
+    weight = r.cookedG; estimated = r.estimated;
+  } else {
+    const m = methodInfo(base.role, spec.method);
+    if (base.role === 'protein' && m) {
+      const baseDry = DRY_RE.test(base.name) && !MOIST_RE.test(base.name);
+      if (m[2] === 'dry' && !baseDry) factor = DRY_HEAT_FACTOR;
+      else if (m[2] === 'moist' && baseDry) factor = 1 / DRY_HEAT_FACTOR;
+    }
+    per100 = Object.fromEntries(K.map(k => [k, (base[k] || 0) * factor]));
+    if (num(spec.cookedG) > 0) weight = num(spec.cookedG);
+    else if (num(spec.rawG) > 0) { weight = num(spec.rawG) * (COOK_YIELD[base.role] || 1); estimated = true; }
+  }
+  const f = COOKING_FATS[spec.fat];
+  const fatG = f ? num(spec.fatAmt) * f.gPerTsp * (spec.fatUnit === 'tbsp' ? 3 : 1) * (num(spec.keep) || 1) : 0;
+  let addedLa = 0, addedFat = 0;
+  if (fatG > 0) {
+    if (!(weight > 0)) return { needWeight: true, plain: base, factor };
+    for (const k of K) per100[k] += (f[k] || 0) * fatG / weight;
+    addedLa = f.la * fatG / weight; addedFat = f.fat * fatG / weight;
+  }
+  return {
+    ...Object.fromEntries(K.map(k => [k, round(per100[k], 2)])),
+    weight, estimated, factor, fatG, addedLa: round(addedLa, 3), addedFat: round(addedFat, 2), plain: base,
+  };
+}
+
 export const brothPerCup = key => { const b = BROTHS[key] || BROTHS.brutus_chicken; return { ...b, kcalPerCup: b.kcal * BROTH_G_PER_CUP / 100 }; };
 
 export function allRecipes(customRecipes = []) {
@@ -274,6 +323,13 @@ export function evaluate(recipe, actualItems, settings) {
 
   const actualMap = new Map();
   for (const [key0, g] of actualItems) { const key = canonKey(key0, settings); actualMap.set(key, (actualMap.get(key) || 0) + (Number(g) || 0)); }
+  // Cooking fat in a variation stands in for part of the recipe's stirred-in oil (by linoleic acid).
+  const oilRow = recipe.items.find(([k]) => ingredient(k, settings)?.role === 'oil');
+  const oilLa = oilRow ? ingredient(oilRow[0], settings)?.la : 0;
+  if (oilLa > 0) {
+    const eq = actualItems.reduce((a, [k, g]) => a + (Number(g) || 0) * (ingredient(k, settings)?.addedLa || 0) / oilLa, 0);
+    if (eq > 0) actualMap.set(oilRow[0], (actualMap.get(oilRow[0]) || 0) + eq);
+  }
 
   for (const [key, g] of recipe.items) {
     const ing = ingredient(key, settings);

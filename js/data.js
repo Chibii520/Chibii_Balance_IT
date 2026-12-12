@@ -267,6 +267,25 @@ export const DRY_BASES = {
   oats_cooked: { name: 'Oatmeal (rolled oats)', kcal: 379, protein: 13.2, fat: 6.52, carb: 67.7, la: 2.2, gPerCup: 81, fdc: 173904 },
 };
 
+// Fats used for cooking (per 100 g; USDA). gPerTsp: grams in one US teaspoon.
+export const COOKING_FATS = {
+  olive_oil: { name: 'Olive oil', kcal: 884, protein: 0, fat: 100, carb: 0, la: 9.8, gPerTsp: 4.5 },
+  canola_oil: { name: 'Canola oil', kcal: 884, protein: 0, fat: 100, carb: 0, la: 18.6, gPerTsp: 4.5 },
+  corn_oil: { name: 'Corn oil', kcal: 884, protein: 0, fat: 100, carb: 0, la: 53.5, gPerTsp: 4.5 },
+  coconut_oil: { name: 'Coconut oil', kcal: 892, protein: 0, fat: 99.1, carb: 0, la: 1.68, gPerTsp: 4.5, fdc: 171412 },
+  butter: { name: 'Butter (unsalted)', kcal: 717, protein: 0.85, fat: 81.1, carb: 0.06, la: 1.83, gPerTsp: 4.7, fdc: 173430 },
+};
+// How much of the cooking fat ends up in the food (the rest stays in the pan or drips off).
+export const FAT_KEEP = [[1, 'All of it (pan juices poured on too)'], [0.75, 'Most of it'], [0.5, 'About half'], [0.25, 'A little (drained or wiped off)']];
+// Cooking methods offered per kind of ingredient. moist/dry decides the water-loss adjustment for meat.
+export const COOK_METHODS = {
+  protein: [['boiled', 'Boiled / stewed / poached', 'moist', 0], ['grilled', 'Grilled', 'dry', 0.5], ['panfried', 'Pan-fried / seared', 'dry', 0.75], ['roasted', 'Roasted / baked', 'dry', 0.75]],
+  veg: [['steamed', 'Boiled / steamed', 'moist', 0], ['roasted', 'Roasted', 'dry', 0.75], ['sauteed', 'Sautéed', 'dry', 0.75]],
+  carb: [['boiled', 'Boiled / steamed', 'moist', 0], ['roasted', 'Roasted / baked', 'dry', 0.75], ['mashed', 'Mashed', 'moist', 1]],
+};
+// Raw-to-cooked weight, used only when the raw weight is entered instead of the cooked weight.
+export const COOK_YIELD = { protein: 0.75, veg: 0.9, carb: 1 };
+
 // Approximate AAFCO adult-maintenance minimums, per 1000 kcal.
 export const AAFCO_PER_1000 = { protein: 45, fat: 13.8, la: 2.8 };
 // Lowest linoleic acid level seen in the Balance IT recipes generated for Chibii (per 1000 kcal).

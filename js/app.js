@@ -1,6 +1,6 @@
-import { INGREDIENTS, INGREDIENT_GROUPS, PROTEIN_SUBS, TIER_LABEL, STOOL_SCORES, STOOL_OPTIONS, DEFAULT_SETTINGS, EPA_DHA_SUL_PER_KCAL, FRUITS, BROTHS, DRY_BASES, BROTH_G_PER_CUP } from './data.js?v=20261212a';
-import * as C from './calc.js?v=20261212a';
-import { initStore, store, loadSettings } from './store.js?v=20261212a';
+import { INGREDIENTS, INGREDIENT_GROUPS, PROTEIN_SUBS, TIER_LABEL, STOOL_SCORES, STOOL_OPTIONS, DEFAULT_SETTINGS, EPA_DHA_SUL_PER_KCAL, FRUITS, BROTHS, DRY_BASES, BROTH_G_PER_CUP, COOKING_FATS, FAT_KEEP, COOK_METHODS } from './data.js?v=20261212b';
+import * as C from './calc.js?v=20261212b';
+import { initStore, store, loadSettings } from './store.js?v=20261212b';
 
 // ---------------- helpers ----------------
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -303,10 +303,18 @@ function scaleHintHTML(e, target, scope) {
 
 // A saved "cooked in broth" version marked as the usual one replaces the plain ingredient.
 const preferredKey = k => Object.entries(S.settings.customIngredients || {}).find(([, v]) => v.baseKey === k && v.preferred)?.[0] || k;
+// Linoleic acid from a variation's cooking oil replaces part of the recipe's stirred-in oil.
+function applyCookingFat(items) {
+  const oilRow = items.find(i => ing(i.key)?.role === 'oil'), oilLa = ing(oilRow?.key)?.la;
+  if (!oilRow || !(oilLa > 0)) return items;
+  const eq = items.reduce((a, i) => a + num(i.grams) * (ing(i.key)?.addedLa || 0) / oilLa, 0);
+  if (eq > 0) oilRow.grams = roundG(Math.max(0, num(oilRow.grams) - eq));
+  return items;
+}
 function newMixItems(recipe, kcal) {
-  return C.scaleRecipe(recipe, kcal, S.settings).items
+  return applyCookingFat(C.scaleRecipe(recipe, kcal, S.settings).items
     .filter(i => ing(i.key)?.role !== 'fishoil') // given as Grizzly pumps instead
-    .map(i => ({ key: preferredKey(i.key), grams: roundG(i.grams) }));
+    .map(i => ({ key: preferredKey(i.key), grams: roundG(i.grams) })));
 }
 const evalDraft = d => C.evaluateMix(d.items, S.settings, { templateId: d.templateId, customRecipes: custom() });
 
@@ -963,7 +971,7 @@ function buildResult() {
   let dayItems;
   // keep the variant that was picked (e.g. rice cooked in broth) in place of the recipe's plain one
   const picked = k => keys.find(x => x !== k && C.canonKey(x, S.settings) === k) || k;
-  if (match) dayItems = C.scaleRecipe(match, p.home, S.settings).items.filter(i => ing(i.key)?.role !== 'fishoil').map(i => ({ key: picked(i.key), grams: i.grams }));
+  if (match) dayItems = applyCookingFat(C.scaleRecipe(match, p.home, S.settings).items.filter(i => ing(i.key)?.role !== 'fishoil').map(i => ({ key: picked(i.key), grams: i.grams })));
   else {
     const r = C.buildRecipe(b, p.home, S.settings);
     if (!r) return null;
@@ -1028,60 +1036,95 @@ VIEWS.recipe = () => {
       : `<div class="field" style="margin:0"><label>Style</label><div class="seg">${Object.entries(C.BUILD_STYLES).map(([k, v]) => `<button data-action="build-style" data-v="${k}" aria-pressed="${b.style === k}">${v.label}</button>`).join('')}</div></div>`}
   </section>
   <section class="card" id="build-out">${match ? matchOutHTML() : buildOutHTML()}</section>
-  ${preparedCardHTML()}`;
+  ${variationCardHTML()}`;
 };
 
-// ---------- PREPARED INGREDIENTS (e.g. rice cooked in broth) ----------
-const prepState = () => (S.prep ||= { base: 'rice_white_cooked', dryCups: 1, liquids: [{ broth: 'brutus_chicken', cups: 2 }], cookedG: '', name: '', preferred: true, ck: '', cp: '', cf: '' });
-const prepLiquids = P => P.liquids.map(l => ({
-  broth: l.broth, grams: num(l.cups) * BROTH_G_PER_CUP,
-  custom: l.broth === 'custom' ? { kcal: num(P.ck) / 10, protein: num(P.cp), fat: num(P.cf), carb: 0, la: 0, short: 'other broth' } : null,
-}));
-const prepCalc = P => C.preparedNutrition(P.base, num(P.dryCups) * DRY_BASES[P.base].gPerCup, prepLiquids(P), num(P.cookedG));
-const prepAutoName = P => `${DRY_BASES[P.base].name.replace(/ \(.*\)/, '')} cooked in ${[...new Set(P.liquids.filter(l => num(l.cups) > 0).map(l => (l.broth === 'custom' ? 'broth' : BROTHS[l.broth]?.short || l.broth)))].join(' + ') || 'water'}`;
-function prepOutHTML() {
-  const P = prepState(), r = prepCalc(P), plain = INGREDIENTS[P.base];
-  if (!r) return '<p class="small muted">Enter the dry amount.</p>';
-  const diff = r.kcal - plain.kcal;
-  return `<table class="small">
-      <tr><th>Per 100 g cooked</th><th class="r">This</th><th class="r">In water</th></tr>
-      <tr><td>Calories</td><td class="r"><strong>${fmt(r.kcal)} kcal</strong></td><td class="r">${fmt(plain.kcal)} kcal</td></tr>
-      <tr><td>Protein</td><td class="r">${fmt(r.protein, 1)} g</td><td class="r">${fmt(plain.protein, 1)} g</td></tr>
-      <tr><td>Fat</td><td class="r">${fmt(r.fat, 1)} g</td><td class="r">${fmt(plain.fat, 1)} g</td></tr>
-      <tr><td>Linoleic acid</td><td class="r">${fmt(r.la, 2)} g</td><td class="r">${fmt(plain.la, 2)} g</td></tr>
-    </table>
-    <p class="small muted">Cooked weight ${r.estimated ? `estimated at about <strong>${gr(r.cookedG)} g</strong> (weigh it for a closer number)` : `${gr(r.cookedG)} g (weighed)`} · ${diff >= 0 ? '+' : ''}${fmt(diff)} kcal per 100 g compared with cooking in water.${Math.abs(r.fat - plain.fat) < 0.5 ? ' Broth adds very little fat, so it won\'t change the fat or linoleic-acid checks; corn oil (or skin-on chicken) does.' : ''}</p>`;
+// ---------- COOKING VARIATIONS (grilled with olive oil, rice cooked in broth, …) ----------
+const VARY_ROLES = ['protein', 'carb', 'veg'];
+const varyDefaults = () => ({ key: null, base: '', method: '', fat: '', fatAmt: '', fatUnit: 'tsp', keep: '', rawG: '', cookedG: '', dryCups: 1, liquids: [{ broth: 'water', cups: 2 }], ck: '', cp: '', cf: '', name: '', preferred: false });
+const varyState = () => (S.vary ||= varyDefaults());
+const varySpec = V => ({ base: V.base, method: V.method, fat: V.fat, fatAmt: num(V.fatAmt), fatUnit: V.fatUnit, keep: num(V.keep) || 1, rawG: num(V.rawG), cookedG: num(V.cookedG), dryCups: num(V.dryCups), liquids: V.liquids.map(l => ({ broth: l.broth, cups: num(l.cups) })), ck: num(V.ck), cp: num(V.cp), cf: num(V.cf) });
+const cupsFmt = n => `${fmt(n, n % 1 ? ((n * 10) % 1 ? 2 : 1) : 0)}`;
+function varyAutoName(V) {
+  const base = INGREDIENTS[V.base];
+  if (!base) return '';
+  const fat = COOKING_FATS[V.fat] && num(V.fatAmt) > 0 ? `${cupsFmt(num(V.fatAmt))} ${V.fatUnit} ${COOKING_FATS[V.fat].name.replace(/ \(.*\)/, '').toLowerCase()}` : '';
+  if (DRY_BASES[V.base]) {
+    const liq = [...new Set(V.liquids.filter(l => num(l.cups) > 0).map(l => (l.broth === 'custom' ? 'broth' : BROTHS[l.broth]?.short || l.broth)))].join(' + ') || 'water';
+    return `${base.short} · in ${liq.toLowerCase().replace('brutus', 'Brutus')}${fat ? `, ${fat}` : ''}`;
+  }
+  const m = C.methodInfo(base.role, V.method);
+  return `${base.short} · ${(m ? m[1].split(' / ')[0] : 'cooked').toLowerCase()}${fat ? `, ${fat}` : ''}`;
 }
-function preparedCardHTML() {
-  const P = prepState(), saved = Object.entries(S.settings.customIngredients || {}).filter(([, v]) => v.baseKey);
-  const base = DRY_BASES[P.base];
-  const liquidRow = (l, i) => `<div class="mix-row">
-      <select data-action-change="prep-liquid" data-idx="${i}" aria-label="Liquid ${i + 1}">${Object.entries(BROTHS).map(([k, b]) => `<option value="${k}" ${l.broth === k ? 'selected' : ''}>${esc(b.short)}</option>`).join('')}<option value="custom" ${l.broth === 'custom' ? 'selected' : ''}>Other dog broth (from its label)</option></select>
-      <input type="number" inputmode="decimal" step="0.25" min="0" value="${esc(l.cups)}" data-live="prep" data-idx="${i}" name="cups" aria-label="Cups of liquid" placeholder="cups">
-      <button class="icon-btn" data-action="prep-liquid-del" data-idx="${i}" aria-label="Remove">✕</button>
-    </div>`;
-  const body = `
-    <p class="small muted">Cooking rice or oats in broth instead of water adds the broth's calories. Enter how you cook it and save it as its own ingredient; it then counts as that grain for Balance IT recipes, with its own calories.</p>
-    <div class="grid2">
-      <div class="field"><label for="prep-base">Grain</label><select id="prep-base" data-action-change="prep-base">${Object.entries(DRY_BASES).map(([k, b]) => `<option value="${k}" ${P.base === k ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}</select></div>
-      <div class="field"><label for="prep-dry">Dry amount</label><div class="inline"><input id="prep-dry" type="number" inputmode="decimal" step="0.25" min="0" name="dryCups" value="${esc(P.dryCups)}" data-live="prep"><span class="unit">cups</span></div></div>
-    </div>
-    <label class="small">Cooking liquid <span class="muted">(cups)</span></label>
-    <div class="mix-rows">${P.liquids.map(liquidRow).join('')}</div>
-    <div class="btn-row"><button class="btn small" data-action="prep-liquid-add">+ Add liquid</button></div>
-    ${P.liquids.some(l => l.broth === 'custom') ? `<div class="grid3">
-      <div class="field"><label>kcal per kg</label><input type="number" inputmode="decimal" step="any" min="0" name="ck" value="${esc(P.ck)}" data-live="prep"></div>
-      <div class="field"><label>Protein %</label><input type="number" inputmode="decimal" step="any" min="0" name="cp" value="${esc(P.cp)}" data-live="prep"></div>
-      <div class="field"><label>Fat %</label><input type="number" inputmode="decimal" step="any" min="0" name="cf" value="${esc(P.cf)}" data-live="prep"></div>
-    </div>` : ''}
-    <div class="field"><label for="prep-cooked">Cooked weight <span class="muted small">(optional: weigh the cooked grain without the pot)</span></label><div class="inline"><input id="prep-cooked" type="number" inputmode="decimal" step="1" min="0" name="cookedG" value="${esc(P.cookedG)}" data-live="prep" placeholder="estimate"><span class="unit">g</span></div></div>
-    <div id="prep-out">${prepOutHTML()}</div>
-    <div class="field"><label for="prep-name">Name</label><input id="prep-name" name="name" value="${esc(P.name)}" placeholder="${esc(prepAutoName(P))}" data-live="prep"></div>
-    <label class="small check"><input type="checkbox" name="preferred" data-live="prep" ${P.preferred ? 'checked' : ''}> Use this instead of plain ${esc(base.name.toLowerCase())} when I start from a recipe</label>
-    <div class="btn-row"><button class="btn primary" data-action="prep-save">Save ingredient</button></div>
-    <p class="small muted">${P.liquids.map(l => BROTHS[l.broth]?.src).filter(Boolean).map(esc).join(' ')}</p>`;
-  const list = saved.length ? `<h3>Saved</h3><ul class="list">${saved.map(([k, v]) => `<li><span>${esc(v.name)} · ${fmt(v.kcal)} kcal/100 g${v.preferred ? ' · <strong>used in recipes</strong>' : ''}</span><button class="btn small danger" data-action="ing-del" data-k="${esc(k)}">Remove</button></li>`).join('')}</ul>` : '';
-  return `<section class="card">${more('🍲 Cooked in broth: make a prepared ingredient', body + list, { key: 'prep-box', open: !!S.prepOpen })}</section>`;
+function varyOutHTML() {
+  const V = varyState(), base = INGREDIENTS[V.base];
+  if (!base) return '';
+  const r = C.variationNutrition(varySpec(V));
+  if (!r) return '<p class="small muted">Enter the dry amount.</p>';
+  if (r.needWeight) return '<div class="alert warn small">Enter the cooked weight (or the raw weight) of the food you cooked with this much fat, so the fat can be spread over it.</div>';
+  const f = COOKING_FATS[V.fat], keepLabel = (FAT_KEEP.find(([k]) => k === (num(V.keep) || 1)) || [, ''])[1];
+  const notes = [
+    r.factor > 1 ? `Grilling, searing or roasting cooks off a little more water than boiling, so each cooked gram has about ${fmt((C.DRY_HEAT_FACTOR - 1) * 100)}% more calories and protein (USDA: chicken breast 151 kcal per 100 g boiled vs 165 roasted).` : '',
+    r.factor < 1 ? 'Boiling keeps a little more water in than dry heat, so each cooked gram has slightly fewer calories.' : '',
+    r.fatG > 0 ? `${fmt(r.fatG, 1)} g of ${esc(f.name.toLowerCase())} counted in the food (${esc(keepLabel.toLowerCase())}) over ${gr(r.weight)} g${r.estimated ? ' (estimated)' : ''}.` : '',
+    r.estimated && !DRY_BASES[V.base] ? 'Cooked weight estimated from the raw weight (meat loses about a quarter when cooked). Weighing after cooking is more accurate.' : '',
+    r.estimated && DRY_BASES[V.base] ? `Cooked weight estimated at about ${gr(r.weight)} g. Weigh it for a closer number.` : '',
+    r.addedLa > 0.05 ? 'The linoleic acid from this oil counts toward the corn oil in Balance IT recipes: when you start from a recipe, its corn oil is reduced to match.' : '',
+    f && r.fatG > 0 && f.la < 5 ? `${esc(f.name)} adds calories but almost no linoleic acid, so recipes still need their corn oil.` : '',
+    'Approximate: how much oil stays on the food varies.',
+  ].filter(Boolean);
+  const row = (l, k, d, u) => `<tr><td>${l}</td><td class="r">${k === 'kcal' ? '<strong>' : ''}${fmt(r[k], d)} ${u}${k === 'kcal' ? '</strong>' : ''}</td><td class="r">${fmt(base[k] || 0, d)} ${u}</td></tr>`;
+  return `<table class="small"><tr><th>Per 100 g cooked</th><th class="r">This way</th><th class="r">Plain</th></tr>
+      ${row('Calories', 'kcal', 0, 'kcal')}${row('Protein', 'protein', 1, 'g')}${row('Fat', 'fat', 1, 'g')}${row('Linoleic acid', 'la', 2, 'g')}</table>
+    <p class="small muted">${notes.join(' ')}</p>`;
+}
+function variationCardHTML() {
+  const V = varyState(), base = INGREDIENTS[V.base], grain = !!DRY_BASES[V.base];
+  const opts = Object.entries(INGREDIENTS).filter(([, v]) => VARY_ROLES.includes(v.role));
+  const og = (label, list) => `<optgroup label="${esc(label)}">${list.map(([k, v]) => `<option value="${k}" ${V.base === k ? 'selected' : ''}>${esc(v.short)}</option>`).join('')}</optgroup>`;
+  const baseSel = `<select id="vary-base" data-action-change="vary-base"><option value="">Choose an ingredient…</option>${proteinSubgroups(opts.filter(([, v]) => v.role === 'protein')).map(([, l, list]) => og(`Protein: ${l}`, list)).join('')}${og('Carbs', opts.filter(([, v]) => v.role === 'carb'))}${og('Veggies', opts.filter(([, v]) => v.role === 'veg'))}</select>`;
+  let form = '';
+  if (base) {
+    const liquidRow = (l, i) => `<div class="mix-row">
+        <select data-action-change="vary-liquid" data-idx="${i}" aria-label="Liquid ${i + 1}">${Object.entries(BROTHS).map(([k, b]) => `<option value="${k}" ${l.broth === k ? 'selected' : ''}>${esc(b.short)}</option>`).join('')}<option value="custom" ${l.broth === 'custom' ? 'selected' : ''}>Other dog broth (from its label)</option></select>
+        <input type="number" inputmode="decimal" step="0.25" min="0" value="${esc(l.cups)}" data-live="vary" data-idx="${i}" name="cups" aria-label="Cups of liquid" placeholder="cups">
+        <button class="icon-btn" data-action="vary-liquid-del" data-idx="${i}" aria-label="Remove">✕</button>
+      </div>`;
+    const how = grain ? `
+      <div class="field"><label for="vary-dry">Dry amount</label><div class="inline"><input id="vary-dry" type="number" inputmode="decimal" step="0.25" min="0" name="dryCups" value="${esc(V.dryCups)}" data-live="vary"><span class="unit">cups</span></div></div>
+      <label class="small">Cooking liquid <span class="muted">(cups)</span></label>
+      <div class="mix-rows">${V.liquids.map(liquidRow).join('')}</div>
+      <div class="btn-row"><button class="btn small" data-action="vary-liquid-add">+ Add liquid</button></div>
+      ${V.liquids.some(l => l.broth === 'custom') ? `<div class="grid3">
+        <div class="field"><label>kcal per kg</label><input type="number" inputmode="decimal" step="any" min="0" name="ck" value="${esc(V.ck)}" data-live="vary"></div>
+        <div class="field"><label>Protein %</label><input type="number" inputmode="decimal" step="any" min="0" name="cp" value="${esc(V.cp)}" data-live="vary"></div>
+        <div class="field"><label>Fat %</label><input type="number" inputmode="decimal" step="any" min="0" name="cf" value="${esc(V.cf)}" data-live="vary"></div>
+      </div>` : ''}`
+      : `<div class="field"><label>How it's cooked</label><div class="seg">${(COOK_METHODS[base.role] || COOK_METHODS.veg).map(([k, l]) => `<button data-action="vary-method" data-v="${k}" aria-pressed="${V.method === k}">${esc(l)}</button>`).join('')}</div></div>`;
+    const fat = `<div class="grid3">
+        <div class="field"><label for="vary-fat">Cooking fat</label><select id="vary-fat" data-action-change="vary-fat"><option value="">None</option>${Object.entries(COOKING_FATS).map(([k, f]) => `<option value="${k}" ${V.fat === k ? 'selected' : ''}>${esc(f.name)}</option>`).join('')}</select></div>
+        ${V.fat ? `<div class="field"><label for="vary-amt">Amount</label><input id="vary-amt" type="number" inputmode="decimal" step="0.5" min="0" name="fatAmt" value="${esc(V.fatAmt)}" data-live="vary"></div>
+        <div class="field"><label for="vary-unit">Unit</label><select id="vary-unit" data-action-change="vary-unit">${['tsp', 'tbsp'].map(u => `<option ${V.fatUnit === u ? 'selected' : ''}>${u}</option>`).join('')}</select></div>` : ''}
+      </div>
+      ${V.fat ? `<div class="field"><label for="vary-keep">How much ends up in the food</label><select id="vary-keep" data-action-change="vary-keep">${FAT_KEEP.map(([k, l]) => `<option value="${k}" ${(num(V.keep) || 1) === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>` : ''}`;
+    const weight = grain
+      ? `<div class="field"><label for="vary-cooked">Cooked weight <span class="muted small">(optional: the cooked grain, without the pot)</span></label><div class="inline"><input id="vary-cooked" type="number" inputmode="decimal" step="1" min="0" name="cookedG" value="${esc(V.cookedG)}" data-live="vary" placeholder="estimate"><span class="unit">g</span></div></div>`
+      : `<div class="grid2">
+          <div class="field"><label for="vary-cooked">Cooked weight${V.fat ? '' : ' <span class="muted small">(optional)</span>'}</label><div class="inline"><input id="vary-cooked" type="number" inputmode="decimal" step="1" min="0" name="cookedG" value="${esc(V.cookedG)}" data-live="vary"><span class="unit">g</span></div></div>
+          <div class="field"><label for="vary-raw">or raw weight</label><div class="inline"><input id="vary-raw" type="number" inputmode="decimal" step="1" min="0" name="rawG" value="${esc(V.rawG)}" data-live="vary"><span class="unit">g</span></div></div>
+        </div><p class="small muted" style="margin-top:-.3rem">Of the whole batch cooked with that fat, so the fat can be spread over it.</p>`;
+    form = `${how}${fat}${weight}
+      <div id="vary-out">${varyOutHTML()}</div>
+      <div class="field"><label for="vary-name">Name</label><input id="vary-name" name="name" value="${esc(V.name)}" placeholder="${esc(varyAutoName(V))}" data-live="vary"></div>
+      <label class="small check"><input type="checkbox" name="preferred" data-live="vary" ${V.preferred ? 'checked' : ''}> Use this instead of plain ${esc(base.short.toLowerCase())} when I start from a recipe</label>
+      <div class="btn-row"><button class="btn primary" data-action="vary-save">${V.key ? 'Save changes' : 'Save variation'}</button>${V.key ? '<button class="btn" data-action="vary-cancel">Cancel</button>' : ''}</div>`;
+  }
+  const saved = Object.entries(S.settings.customIngredients || {}).filter(([, v]) => v.baseKey && INGREDIENTS[v.baseKey]);
+  const list = saved.length ? `<h3>Saved variations</h3><ul class="list">${saved.map(([k, v]) => `<li><span>${esc(v.name)} · ${fmt(v.kcal)} kcal/100 g${v.preferred ? ' · <strong>used in recipes</strong>' : ''}</span><span class="btn-row" style="margin:0;flex-wrap:nowrap"><button class="btn small" data-action="vary-edit" data-k="${esc(k)}">Edit</button><button class="btn small danger" data-action="ing-del" data-k="${esc(k)}">Remove</button></span></li>`).join('')}</ul>` : '';
+  const body = `<p class="small muted">Save how you actually cook an ingredient (grilled with olive oil, rice cooked in broth, veggies roasted in oil…). The app works out its calories and nutrients, it shows up in every ingredient list, and it still counts as that ingredient for Balance IT recipes.</p>
+    ${V.key ? `<div class="alert info small">Editing "${esc(V.name)}". Meals already logged keep the calories they were saved with.</div>` : ''}
+    <div class="field"><label for="vary-base">Ingredient</label>${baseSel}</div>${form}${list}`;
+  return `<section class="card" id="vary-card">${more('🍳 Cooking variations: how you cook it', body, { key: 'vary-box', open: !!(S.vary?.key || S.vary?.base) })}</section>`;
 }
 
 VIEWS.recipes = () => {
@@ -1483,28 +1526,38 @@ const ACTIONS = {
   },
   'start-meal': el => { initFeed(el.dataset.v); go('feed'); },
   'feed-cancel': () => { S.feed = null; go('today'); },
-  'prep-liquid-add': () => { prepState().liquids.push({ broth: 'water', cups: '' }); render(); },
-  'prep-liquid-del': el => { const P = prepState(); P.liquids.splice(Number(el.dataset.idx), 1); if (!P.liquids.length) P.liquids.push({ broth: 'water', cups: '' }); render(); },
-  async 'prep-save'() {
-    const P = prepState(), r = prepCalc(P);
-    if (!r) { toast('Enter the dry amount first'); return; }
-    if (P.liquids.some(l => l.broth === 'custom' && num(l.cups) > 0) && !(num(P.ck) > 0)) { toast("Enter the other broth's kcal per kg from its label"); return; }
-    const name = (P.name || '').trim() || prepAutoName(P);
+  'vary-method': el => { const V = varyState(), m = C.methodInfo(INGREDIENTS[V.base]?.role, el.dataset.v); V.method = el.dataset.v; if (m && V.fat) V.keep = m[3] || 1; render(); },
+  'vary-liquid-add': () => { varyState().liquids.push({ broth: 'water', cups: '' }); render(); },
+  'vary-liquid-del': el => { const V = varyState(); V.liquids.splice(Number(el.dataset.idx), 1); if (!V.liquids.length) V.liquids.push({ broth: 'water', cups: '' }); render(); },
+  'vary-cancel': () => { S.vary = varyDefaults(); render(); },
+  'vary-edit': el => {
+    const v = S.settings.customIngredients?.[el.dataset.k];
+    if (!v) return;
+    const spec = v.variation || (v.prepared ? { base: v.baseKey, dryCups: v.prepared.dryCups, liquids: v.prepared.liquids, cookedG: v.prepared.estimated ? '' : v.prepared.cookedG } : { base: v.baseKey });
+    S.vary = { ...varyDefaults(), ...spec, key: el.dataset.k, name: v.name, preferred: !!v.preferred };
+    render();
+    requestAnimationFrame(() => $('#vary-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  },
+  async 'vary-save'() {
+    const V = varyState(), base = INGREDIENTS[V.base], spec = varySpec(V), r = C.variationNutrition(spec);
+    if (!base || !r) { toast('Pick an ingredient and how it is cooked'); return; }
+    if (r.needWeight) { toast('Enter the cooked or raw weight first'); return; }
+    if (spec.liquids.some(l => l.broth === 'custom' && l.cups > 0) && DRY_BASES[V.base] && !(spec.ck > 0)) { toast("Enter the other broth's kcal per kg from its label"); return; }
+    const name = (V.name || '').trim() || varyAutoName(V);
     if (ALLERGY.test(name)) { toast('Chibii is allergic to blueberries'); return; }
-    const key = 'prep_' + name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
-    const plain = INGREDIENTS[P.base];
-    const cups = n => `${fmt(n, n % 1 ? ((n * 10) % 1 ? 2 : 1) : 0)} cup${n === 1 ? '' : 's'}`;
-    const liquidText = P.liquids.filter(l => num(l.cups) > 0).map(l => `${cups(num(l.cups))} ${l.broth === 'custom' ? 'other broth' : BROTHS[l.broth]?.short || l.broth}`).join(' + ');
     const ci = { ...(S.settings.customIngredients || {}) };
-    if (P.preferred) for (const k of Object.keys(ci)) if (ci[k].baseKey === P.base && ci[k].preferred) ci[k] = { ...ci[k], preferred: false };
+    let key = V.key;
+    if (!key) { const b = 'var_' + name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, ''); key = b; for (let n = 2; ci[key]; n++) key = `${b}_${n}`; }
+    if (V.preferred) for (const k of Object.keys(ci)) if (k !== key && ci[k].baseKey === V.base && ci[k].preferred) ci[k] = { ...ci[k], preferred: false };
+    const f = COOKING_FATS[spec.fat];
     ci[key] = {
-      name, short: name, role: plain.role, kcal: C.round(r.kcal, 1), protein: r.protein, fat: r.fat, carb: r.carb, la: r.la,
-      baseKey: P.base, preferred: !!P.preferred,
-      prepared: { dryCups: num(P.dryCups), liquids: P.liquids, cookedG: C.round(r.cookedG), estimated: r.estimated },
-      tip: `${cups(num(P.dryCups))} dry ${DRY_BASES[P.base].name.toLowerCase()} cooked in ${liquidText || 'water'}. Weigh after cooking.`,
+      name, short: name, role: base.role, ...(base.sub ? { sub: base.sub } : {}), rateRef: base.rateRef ?? null,
+      kcal: C.round(r.kcal, 1), protein: r.protein, fat: r.fat, carb: r.carb, la: r.la,
+      baseKey: V.base, preferred: !!V.preferred, addedLa: r.addedLa, addedFat: r.addedFat, variation: spec,
+      tip: `${name}.${f && r.fatG > 0 ? ` Includes about ${fmt(r.fatG, 1)} g ${f.name.toLowerCase()} per ${gr(r.weight)} g cooked.` : ''} Weigh after cooking.`,
     };
-    await save({ kind: 'settings', ...settingsRec({ ...S.settings, customIngredients: ci }) }, `Saved "${name}"`);
-    S.prep = null;
+    await save({ kind: 'settings', ...settingsRec({ ...S.settings, customIngredients: ci }) }, V.key ? 'Variation updated' : `Saved "${name}"`);
+    S.vary = varyDefaults();
     render();
   },
   'meal-edit': el => {
@@ -1863,8 +1916,21 @@ const CHANGE = {
     } catch (e) { L.error = e.message || String(e); }
     L.busy = null; render();
   },
-  'prep-base': el => { if (DRY_BASES[el.value]) { prepState().base = el.value; render(); } },
-  'prep-liquid': el => { prepState().liquids[Number(el.dataset.idx)].broth = el.value; render(); },
+  'vary-base': el => {
+    const base = INGREDIENTS[el.value];
+    S.vary = { ...varyDefaults(), key: S.vary?.key || null, name: S.vary?.key ? S.vary.name : '', base: base ? el.value : '' };
+    if (base && !DRY_BASES[el.value]) S.vary.method = (COOK_METHODS[base.role] || COOK_METHODS.veg)[0][0];
+    render();
+  },
+  'vary-liquid': el => { varyState().liquids[Number(el.dataset.idx)].broth = el.value; render(); },
+  'vary-fat': el => {
+    const V = varyState(); V.fat = el.value;
+    if (V.fat && !num(V.fatAmt)) V.fatAmt = 1;
+    if (V.fat && !num(V.keep)) V.keep = C.methodInfo(INGREDIENTS[V.base]?.role, V.method)?.[3] || (DRY_BASES[V.base] ? 1 : 0.75);
+    render();
+  },
+  'vary-unit': el => { varyState().fatUnit = el.value === 'tbsp' ? 'tbsp' : 'tsp'; render(); },
+  'vary-keep': el => { varyState().keep = num(el.value) || 1; render(); },
   'mix-template': el => {
     if (!el.value) return;
     const scope = el.dataset.scope, d = draftOf(scope);
@@ -1930,12 +1996,12 @@ const LIVE = {
     delete row.pick; delete row.count; // typed by hand: no longer a quick-pick counter
     $('#feed-calc').innerHTML = feedCalcHTML();
   },
-  prep: el => {
-    const P = prepState();
-    if (el.name === 'cups') P.liquids[Number(el.dataset.idx)].cups = el.value;
-    else P[el.name] = el.type === 'checkbox' ? el.checked : el.value;
-    const out = $('#prep-out'); if (out) out.innerHTML = prepOutHTML();
-    const nm = $('#prep-name'); if (nm) nm.placeholder = prepAutoName(P);
+  vary: el => {
+    const V = varyState();
+    if (el.name === 'cups') V.liquids[Number(el.dataset.idx)].cups = el.value;
+    else V[el.name] = el.type === 'checkbox' ? el.checked : el.value;
+    const out = $('#vary-out'); if (out) out.innerHTML = varyOutHTML();
+    const nm = $('#vary-name'); if (nm) nm.placeholder = varyAutoName(V);
   },
   stool: el => { S.stool[el.name] = el.value; },
   plan: el => {
