@@ -1,6 +1,6 @@
-import { INGREDIENTS, INGREDIENT_GROUPS, TIER_LABEL, STOOL_SCORES, STOOL_OPTIONS, DEFAULT_SETTINGS, EPA_DHA_SUL_PER_KCAL, FRUITS, BROTHS, DRY_BASES, BROTH_G_PER_CUP } from './data.js?v=20261210b';
-import * as C from './calc.js?v=20261210b';
-import { initStore, store, loadSettings } from './store.js?v=20261210b';
+import { INGREDIENTS, INGREDIENT_GROUPS, PROTEIN_SUBS, TIER_LABEL, STOOL_SCORES, STOOL_OPTIONS, DEFAULT_SETTINGS, EPA_DHA_SUL_PER_KCAL, FRUITS, BROTHS, DRY_BASES, BROTH_G_PER_CUP } from './data.js?v=20261212a';
+import * as C from './calc.js?v=20261212a';
+import { initStore, store, loadSettings } from './store.js?v=20261212a';
 
 // ---------------- helpers ----------------
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -239,11 +239,20 @@ function calorieBar(t, target) {
 // ---------------- ingredient mix editor (shared by Feed + Cook) ----------------
 function ingredientOptions(selected) {
   const all = { ...INGREDIENTS, ...(S.settings.customIngredients || {}) };
+  const og = (label, opts) => (opts.length ? `<optgroup label="${esc(label)}">${opts.map(([k, v]) => `<option value="${esc(k)}" ${k === selected ? 'selected' : ''}>${esc(v.short || v.name)}</option>`).join('')}</optgroup>` : '');
   return `<option value="">Choose…</option>` + INGREDIENT_GROUPS.map(([role, label]) => {
     const opts = Object.entries(all).filter(([, v]) => (v.role || 'other') === role);
-    if (!opts.length) return '';
-    return `<optgroup label="${label}">${opts.map(([k, v]) => `<option value="${esc(k)}" ${k === selected ? 'selected' : ''}>${esc(v.short || v.name)}</option>`).join('')}</optgroup>`;
+    if (role !== 'protein') return og(label, opts);
+    return proteinSubgroups(opts).map(([, l, list]) => og(`Protein: ${l}`, list)).join('');
   }).join('');
+}
+
+// Proteins split by kind (poultry, beef, fish…); custom or untagged ones go under "Other proteins".
+function proteinSubgroups(opts) {
+  const known = new Set(PROTEIN_SUBS.map(([k]) => k));
+  const groups = PROTEIN_SUBS.map(([k, l]) => [k, l, opts.filter(([, v]) => v.sub === k)]);
+  groups.push(['custom', 'Other proteins', opts.filter(([, v]) => !known.has(v.sub))]);
+  return groups.filter(([, , list]) => list.length);
 }
 
 function recipeOptions(selected, placeholder) {
@@ -1001,8 +1010,12 @@ VIEWS.recipe = () => {
   const group = ([gk, role, label, hint]) => {
     const opts = Object.entries(all).filter(([, v]) => (v.role || 'other') === role);
     const on = k => (gk === 'oil' ? b.oil === k : b[gk].includes(k));
-    return `<div class="field"><label>${label} <span class="muted small">${match && gk === 'proteins' ? 'pick 1 or 2' : hint}</span></label><div class="seg">${opts.map(([k, v]) =>
-      `<button data-action="build-toggle" data-g="${gk}" data-k="${esc(k)}" aria-pressed="${on(k)}">${esc(v.short || v.name)}${/turkey/i.test(k) ? ' <span class="small">(occasional)</span>' : ''}</button>`).join('')}</div></div>`;
+    const chips = list => `<div class="seg">${list.map(([k, v]) =>
+      `<button data-action="build-toggle" data-g="${gk}" data-k="${esc(k)}" aria-pressed="${on(k)}">${esc(v.short || v.name)}${/turkey/i.test(k) ? ' <span class="small">(occasional)</span>' : ''}</button>`).join('')}</div>`;
+    const body = role === 'protein'
+      ? proteinSubgroups(opts).map(([, l, list]) => `<div class="sub-label">${esc(l)}</div>${chips(list)}`).join('')
+      : chips(opts);
+    return `<div class="field"><label>${label} <span class="muted small">${match && gk === 'proteins' ? 'pick 1 or 2' : hint}</span></label>${body}</div>`;
   };
   return `
   ${recipeTabs('recipe')}

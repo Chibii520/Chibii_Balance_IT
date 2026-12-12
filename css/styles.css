@@ -166,6 +166,7 @@ input[type="number"] { font-variant-numeric: tabular-nums; }
   padding: .45rem .8rem; border-radius: 999px; cursor: pointer; min-height: 38px;
 }
 .seg button[aria-pressed="true"] { background: var(--primary); color: var(--primary-ink); border-color: var(--primary); }
+.sub-label { font-size: .78rem; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; margin: .55rem 0 .3rem; }
 .seg.fruit-pick { display: grid; grid-template-columns: 1fr 1fr; }
 .seg.fruit-pick button { display: flex; flex-direction: column; align-items: flex-start; text-align: left; border-radius: 12px; line-height: 1.25; }
 .seg.fruit-pick button .muted { font-size: .8em; }

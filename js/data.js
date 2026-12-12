@@ -16,65 +16,162 @@ export const INGREDIENTS = {
   // ---- proteins ----
   chicken_breast_stewed: {
     name: 'Chicken breast, skinless, boiled/stewed', short: 'Chicken breast',
-    role: 'protein', kcal: 151, protein: 30.0, fat: 3.0, carb: 0, la: 0.55, rateRef: 'chicken', balanceItId: 'n5065',
+    role: 'protein', sub: 'poultry', kcal: 151, protein: 30.0, fat: 3.0, carb: 0, la: 0.55, rateRef: 'chicken', balanceItId: 'n5065',
     tip: 'Skinless, boneless. Boil/simmer until 74 °C (165 °F) inside, discard the broth fat. Weigh after cooking.',
   },
   // More cuts (USDA FoodData Central SR Legacy, cooked; fdc = food id). Not used in a saved Balance IT
   // recipe, so the Balance IT amount is estimated from the chicken / beef recipes (rateRef).
   chicken_breast_skin_stewed: {
     name: 'Chicken breast with skin, boiled/stewed', short: 'Chicken breast, skin-on',
-    role: 'protein', kcal: 184, protein: 27.4, fat: 7.42, carb: 0, la: 1.35, rateRef: 'chicken', fdc: 171076,
+    role: 'protein', sub: 'poultry', kcal: 184, protein: 27.4, fat: 7.42, carb: 0, la: 1.35, rateRef: 'chicken', fdc: 171076,
     tip: 'Skin left on: about 20% more calories than skinless breast, with more fat and linoleic acid. Weigh after cooking, without bones.',
   },
   chicken_thigh_stewed: {
     name: 'Chicken thigh, skinless, boiled/stewed', short: 'Chicken thigh',
-    role: 'protein', kcal: 195, protein: 25.0, fat: 9.79, carb: 0, la: 1.89, rateRef: 'chicken', fdc: 172389,
+    role: 'protein', sub: 'poultry', kcal: 195, protein: 25.0, fat: 9.79, carb: 0, la: 1.89, rateRef: 'chicken', fdc: 172389,
     tip: 'Skinless, boneless thigh. Weigh after cooking, without bones.',
   },
   chicken_thigh_skin_stewed: {
     name: 'Chicken thigh with skin, boiled/stewed', short: 'Chicken thigh, skin-on',
-    role: 'protein', kcal: 232, protein: 23.3, fat: 14.7, carb: 0, la: 2.84, rateRef: 'chicken', fdc: 173626,
+    role: 'protein', sub: 'poultry', kcal: 232, protein: 23.3, fat: 14.7, carb: 0, la: 2.84, rateRef: 'chicken', fdc: 173626,
     tip: 'Fattiest chicken option: about 50% more calories than skinless breast. Weigh after cooking, without bones.',
   },
   beef_skirt_grilled: {
     name: 'Beef skirt steak, cooked (grilled/seared)', short: 'Skirt steak',
-    role: 'protein', kcal: 253, protein: 28.9, fat: 15.3, carb: 0, la: 0.55, rateRef: 'beef', fdc: 173396,
+    role: 'protein', sub: 'beef', kcal: 253, protein: 28.9, fat: 15.3, carb: 0, la: 0.55, rateRef: 'beef', fdc: 173396,
     tip: 'Trim visible fat; cut small. Weigh after cooking.',
   },
   beef_stew_braised: {
     name: 'Beef stew meat (chuck), braised/simmered', short: 'Beef stew meat',
-    role: 'protein', kcal: 191, protein: 32.4, fat: 6.82, carb: 0, la: 0.37, rateRef: 'beef', fdc: 171203,
+    role: 'protein', sub: 'beef', kcal: 191, protein: 32.4, fat: 6.82, carb: 0, la: 0.37, rateRef: 'beef', fdc: 171203,
     tip: 'Chuck cubes simmered until tender, fat skimmed off. Weigh the meat after cooking (not the liquid).',
   },
   beef_95_crumbles: {
     name: 'Ground beef 95% lean, cooked', short: 'Lean beef (95%)',
-    role: 'protein', kcal: 194, protein: 29.0, fat: 8.7, carb: 0, la: 0.3, rateRef: 'beef', balanceItId: 'n23560',
+    role: 'protein', sub: 'beef', kcal: 194, protein: 29.0, fat: 8.7, carb: 0, la: 0.3, rateRef: 'beef', balanceItId: 'n23560',
     tip: 'Use 95/5 lean. Boil/brown, then drain off and discard all fat. Weigh after cooking.',
   },
   beef_90_crumbles: {
     name: 'Ground beef 90% lean, cooked', short: 'Beef (90%)',
-    role: 'protein', kcal: 217, protein: 26.1, fat: 11.7, carb: 0, la: 0.4, rateRef: 'beef',
+    role: 'protein', sub: 'beef', kcal: 217, protein: 26.1, fat: 11.7, carb: 0, la: 0.4, rateRef: 'beef',
     tip: 'Fattier than 95% lean. Drain off all fat after cooking.',
   },
   cod_cooked: {
     name: 'Cod, cooked (steamed/poached/baked)', short: 'Cod',
-    role: 'protein', kcal: 105, protein: 22.8, fat: 0.9, carb: 0, la: 0.01, rateRef: 'cod', balanceItId: 'n15016',
+    role: 'protein', sub: 'fish', kcal: 105, protein: 22.8, fat: 0.9, carb: 0, la: 0.01, rateRef: 'cod', balanceItId: 'n15016',
     tip: 'Steam, poach or bake without oil. Remove every bone. Weigh after cooking.',
   },
   salmon_farmed_cooked: {
     name: 'Salmon (farmed), cooked', short: 'Salmon',
-    role: 'protein', kcal: 206, protein: 22.1, fat: 12.4, carb: 0, la: 0.9, rateRef: 'salmon', balanceItId: 'n15237',
+    role: 'protein', sub: 'fish', kcal: 206, protein: 22.1, fat: 12.4, carb: 0, la: 0.9, rateRef: 'salmon', balanceItId: 'n15237',
     tip: 'Skinless, boneless. Rich in vitamin D: Balance IT would not balance salmon as the only protein, so keep it to about half the meat or less.',
   },
   turkey_93_crumbles: {
     name: 'Ground turkey 93% lean, cooked', short: 'Ground turkey (93%)',
-    role: 'protein', kcal: 213, protein: 27.1, fat: 11.6, carb: 0, la: 2.3, rateRef: 'turkey', balanceItId: 'n5666',
+    role: 'protein', sub: 'poultry', kcal: 213, protein: 27.1, fat: 11.6, carb: 0, la: 2.3, rateRef: 'turkey', balanceItId: 'n5666',
     tip: 'Boil/brown and drain off the fat. Weigh after cooking. Occasional only (past GI flare).',
   },
   egg_boiled: {
     name: 'Egg, whole, hard-boiled', short: 'Egg',
-    role: 'protein', kcal: 155, protein: 12.6, fat: 10.6, carb: 1.1, la: 1.2, rateRef: null,
+    role: 'protein', sub: 'eggdairy', kcal: 155, protein: 12.6, fat: 10.6, carb: 1.1, la: 1.2, rateRef: null,
     tip: 'One large egg is about 50 g without shell.',
+  },
+  // More proteins (USDA FoodData Central SR Legacy, cooked). rateRef null = no Balance IT recipe for it yet,
+  // so the Balance IT amount uses the average rate and the app says so.
+  turkey_breast_roasted: {
+    name: 'Turkey breast, skinless, roasted', short: 'Turkey breast',
+    role: 'protein', sub: 'poultry', kcal: 147, protein: 30.1, fat: 2.08, carb: 0, la: 0.43, rateRef: "turkey", fdc: 171496,
+    tip: 'Lean white meat. Chicken has been his everyday protein (past GI flare with ground turkey), so introduce slowly. Weigh after cooking.',
+  },
+  chicken_ground_cooked: {
+    name: 'Ground chicken, cooked', short: 'Ground chicken',
+    role: 'protein', sub: 'poultry', kcal: 189, protein: 23.3, fat: 10.9, carb: 0, la: 1.82, rateRef: "chicken", fdc: 171117,
+    tip: 'Usually includes skin and dark meat, so fattier than breast. Drain the fat. Weigh after cooking.',
+  },
+  duck_roasted: {
+    name: 'Duck, meat only, roasted', short: 'Duck',
+    role: 'protein', sub: 'poultry', kcal: 201, protein: 23.5, fat: 11.2, carb: 0, la: 1.34, rateRef: null, fdc: 172411,
+    tip: 'Skin and fat removed. Rich: small amounts. Weigh after cooking.',
+  },
+  beef_sirloin_broiled: {
+    name: 'Beef top sirloin steak, lean, cooked', short: 'Sirloin steak (lean)',
+    role: 'protein', sub: 'beef', kcal: 178, protein: 29.4, fat: 5.84, carb: 0, la: 0.17, rateRef: "beef", fdc: 174054,
+    tip: 'Trim visible fat; cut small. Weigh after cooking.',
+  },
+  pork_tenderloin_roasted: {
+    name: 'Pork tenderloin, lean, roasted', short: 'Pork tenderloin',
+    role: 'protein', sub: 'other', kcal: 143, protein: 26.2, fat: 3.51, carb: 0, la: 0.42, rateRef: null, fdc: 168250,
+    tip: 'Lean cut, fully cooked, no seasoning. Weigh after cooking.',
+  },
+  lamb_ground_broiled: {
+    name: 'Ground lamb, cooked', short: 'Ground lamb',
+    role: 'protein', sub: 'other', kcal: 283, protein: 24.8, fat: 19.6, carb: 0, la: 1.07, rateRef: null, fdc: 172544,
+    tip: 'High in fat and calories: drain well and use small amounts on a weight-loss plan. Weigh after cooking.',
+  },
+  venison_ground: {
+    name: 'Ground venison (deer), cooked', short: 'Venison',
+    role: 'protein', sub: 'other', kcal: 187, protein: 26.4, fat: 8.22, carb: 0, la: 0.26, rateRef: null, fdc: 172603,
+    tip: 'A novel protein, useful if a vet suggests an elimination diet. Weigh after cooking.',
+  },
+  rabbit_roasted: {
+    name: 'Rabbit, cooked', short: 'Rabbit',
+    role: 'protein', sub: 'other', kcal: 197, protein: 29.1, fat: 8.05, carb: 0, la: 1.24, rateRef: null, fdc: 172522,
+    tip: 'Boneless only: cooked bones splinter. Weigh after cooking.',
+  },
+  tilapia_cooked: {
+    name: 'Tilapia, cooked', short: 'Tilapia',
+    role: 'protein', sub: 'fish', kcal: 128, protein: 26.2, fat: 2.65, carb: 0, la: 0.29, rateRef: "cod", fdc: 175177,
+    tip: 'Lean white fish, like cod. Remove every bone. Weigh after cooking.',
+  },
+  pollock_cooked: {
+    name: 'Alaska pollock, cooked', short: 'Pollock',
+    role: 'protein', sub: 'fish', kcal: 111, protein: 23.5, fat: 1.18, carb: 0, la: 0.01, rateRef: "cod", fdc: 173681,
+    tip: 'Lean white fish, like cod. Remove every bone. Weigh after cooking.',
+  },
+  haddock_cooked: {
+    name: 'Haddock, cooked', short: 'Haddock',
+    role: 'protein', sub: 'fish', kcal: 90, protein: 20.0, fat: 0.55, carb: 0, la: 0.02, rateRef: "cod", fdc: 174198,
+    tip: 'Lean white fish, like cod. Remove every bone. Weigh after cooking.',
+  },
+  trout_cooked: {
+    name: 'Rainbow trout (farmed), cooked', short: 'Trout',
+    role: 'protein', sub: 'fish', kcal: 168, protein: 23.8, fat: 7.38, carb: 0, la: 0.59, rateRef: null, fdc: 173718,
+    tip: 'Oily fish, like salmon: keep it to part of the protein. Remove every bone. Weigh after cooking.',
+  },
+  tuna_canned_water: {
+    name: 'Tuna, light, canned in water, drained', short: 'Canned tuna (in water)',
+    role: 'protein', sub: 'fish', kcal: 86, protein: 19.4, fat: 0.96, carb: 0, la: 0.01, rateRef: null, fdc: 173709,
+    tip: 'Occasional only (mercury). Choose no-salt-added light tuna in water.',
+  },
+  sardines_canned: {
+    name: 'Sardines, canned, drained, with bones', short: 'Sardines (canned)',
+    role: 'protein', sub: 'fish', kcal: 208, protein: 24.6, fat: 11.4, carb: 0, la: 3.54, rateRef: null, fdc: 175139,
+    tip: 'USDA values are for sardines in oil, drained. Choose no-salt-added, packed in water if you can, and rinse. Rich in omega-3: a topper, not the main protein.',
+  },
+  chicken_liver_simmered: {
+    name: 'Chicken liver, simmered', short: 'Chicken liver',
+    role: 'protein', sub: 'organ', kcal: 167, protein: 24.5, fat: 6.51, carb: 0.87, la: 0.72, rateRef: null, fdc: 171061,
+    tip: 'Very high in vitamin A, and Balance IT already supplies vitamin A: keep liver to a few grams as a topper and ask the vet before feeding it often.',
+  },
+  beef_liver_braised: {
+    name: 'Beef liver, braised', short: 'Beef liver',
+    role: 'protein', sub: 'organ', kcal: 191, protein: 29.1, fat: 5.26, carb: 5.13, la: 0, rateRef: null, fdc: 168626,
+    tip: 'Very high in vitamin A, and Balance IT already supplies vitamin A: keep liver to a few grams as a topper and ask the vet before feeding it often.',
+  },
+  chicken_heart_simmered: {
+    name: 'Chicken hearts, simmered', short: 'Chicken hearts',
+    role: 'protein', sub: 'organ', kcal: 185, protein: 26.4, fat: 7.92, carb: 0.1, la: 1.62, rateRef: null, fdc: 171059,
+    tip: 'A muscle meat rich in taurine. Weigh after cooking.',
+  },
+  chicken_gizzard_simmered: {
+    name: 'Chicken gizzards, simmered', short: 'Chicken gizzards',
+    role: 'protein', sub: 'organ', kcal: 154, protein: 30.4, fat: 2.68, carb: 0, la: 0.22, rateRef: null, fdc: 171457,
+    tip: 'Lean and chewy: chop small. Weigh after cooking.',
+  },
+  cottage_cheese_1pct: {
+    name: 'Cottage cheese, low-fat (1%)', short: 'Cottage cheese (1%)',
+    role: 'protein', sub: 'eggdairy', kcal: 72, protein: 12.4, fat: 1.02, carb: 2.72, la: 0.02, rateRef: null, fdc: 173417,
+    tip: 'Plain, low-fat, low-sodium if available. Some dogs do not digest dairy well: start small.',
   },
   // ---- carbs ----
   rice_white_cooked: {
@@ -111,6 +208,22 @@ export const INGREDIENTS = {
   bok_choy_boiled: { name: 'Bok choy, boiled', short: 'Bok choy', role: 'veg', kcal: 12, protein: 1.6, fat: 0.2, carb: 1.8, la: 0.05, tip: VEG_TIP },
   spinach_boiled: { name: 'Spinach, boiled', short: 'Spinach', role: 'veg', kcal: 23, protein: 3.0, fat: 0.3, carb: 3.8, la: 0.03, tip: 'Small amounts only (high in oxalate).' },
   peas_boiled: { name: 'Green peas, boiled', short: 'Peas', role: 'veg', kcal: 84, protein: 5.4, fat: 0.2, carb: 15.6, la: 0.1, tip: VEG_TIP },
+  // More veggies (USDA, boiled without salt unless noted). Never: onion, garlic, leeks, chives, wild mushrooms, raw or green potato.
+  cauliflower_boiled: { name: 'Cauliflower, boiled', short: 'Cauliflower', role: 'veg', kcal: 23, protein: 1.84, fat: 0.45, carb: 4.11, la: 0.05, fdc: 170397, tip: 'Small amounts: can cause gas.' },
+  brussels_sprouts_boiled: { name: 'Brussels sprouts, boiled', short: 'Brussels sprouts', role: 'veg', kcal: 36, protein: 2.55, fat: 0.5, carb: 7.1, la: 0.08, fdc: 169971, tip: 'Small amounts: can cause gas.' },
+  cabbage_boiled: { name: 'Cabbage, boiled', short: 'Cabbage', role: 'veg', kcal: 23, protein: 1.27, fat: 0.06, carb: 5.51, la: 0.01, fdc: 169976, tip: 'Small amounts: can cause gas.' },
+  kale_boiled: { name: 'Kale, boiled', short: 'Kale', role: 'veg', kcal: 36, protein: 2.94, fat: 1.21, carb: 5.3, la: 0.29, fdc: 169238, tip: 'Small amounts only (oxalate, and can upset the stomach).' },
+  collards_boiled: { name: 'Collard greens, boiled', short: 'Collard greens', role: 'veg', kcal: 33, protein: 2.71, fat: 0.72, carb: 5.65, la: 0.07, fdc: 170407, tip: VEG_TIP },
+  asparagus_boiled: { name: 'Asparagus, boiled', short: 'Asparagus', role: 'veg', kcal: 22, protein: 2.4, fat: 0.22, carb: 4.11, la: 0.08, fdc: 168390, tip: 'Cooked soft and cut small (raw stalks are tough).' },
+  butternut_baked: { name: 'Butternut squash, baked', short: 'Butternut squash', role: 'veg', kcal: 40, protein: 0.9, fat: 0.09, carb: 10.5, la: 0.01, fdc: 169296, tip: 'Peeled and seeded, baked or steamed soft. Weigh after cooking.' },
+  yellow_squash_boiled: { name: 'Yellow (summer) squash, boiled', short: 'Yellow squash', role: 'veg', kcal: 19, protein: 1.04, fat: 0.39, carb: 3.79, la: 0.05, fdc: 168465, tip: VEG_TIP },
+  red_pepper_boiled: { name: 'Red bell pepper, boiled', short: 'Red bell pepper', role: 'veg', kcal: 28, protein: 0.92, fat: 0.2, carb: 6.7, la: 0.1, fdc: 170110, tip: 'Seeds and stem removed.' },
+  celery_boiled: { name: 'Celery, boiled', short: 'Celery', role: 'veg', kcal: 18, protein: 0.83, fat: 0.16, carb: 4.0, la: 0.08, fdc: 169989, tip: 'Chop small (stringy).' },
+  cucumber_raw: { name: 'Cucumber, peeled, raw', short: 'Cucumber', role: 'veg', kcal: 10, protein: 0.59, fat: 0.16, carb: 2.16, la: 0.01, fdc: 169225, tip: 'Raw is fine. Very low calorie: a good filler for a hungry dog.' },
+  snap_peas_boiled: { name: 'Snap / snow peas, boiled', short: 'Snap peas', role: 'veg', kcal: 42, protein: 3.27, fat: 0.23, carb: 7.05, la: 0.09, fdc: 170011, tip: VEG_TIP },
+  beets_boiled: { name: 'Beets, boiled', short: 'Beets', role: 'veg', kcal: 44, protein: 1.68, fat: 0.18, carb: 9.96, la: 0.06, fdc: 169146, tip: 'Small amounts; can turn stool and urine red (harmless).' },
+  parsnips_boiled: { name: 'Parsnips, boiled', short: 'Parsnips', role: 'veg', kcal: 71, protein: 1.32, fat: 0.3, carb: 17.0, la: 0.04, fdc: 170009, tip: 'Starchier than most veggies (about half the calories of rice).' },
+  turnips_boiled: { name: 'Turnips, boiled', short: 'Turnips', role: 'veg', kcal: 22, protein: 0.71, fat: 0.08, carb: 5.06, la: 0.01, fdc: 170058, tip: VEG_TIP },
   // ---- oils ----
   corn_oil: { name: 'Corn oil', short: 'Corn oil', role: 'oil', kcal: 884, protein: 0, fat: 100, carb: 0, la: 53.5, tip: OIL_TIP },
   canola_oil: { name: 'Canola oil', short: 'Canola oil', role: 'oil', kcal: 884, protein: 0, fat: 100, carb: 0, la: 18.6, tip: OIL_TIP },
@@ -159,6 +272,9 @@ export const AAFCO_PER_1000 = { protein: 45, fat: 13.8, la: 2.8 };
 // Lowest linoleic acid level seen in the Balance IT recipes generated for Chibii (per 1000 kcal).
 // Used as a comfortable target with a safety margin above the AAFCO minimum.
 export const LA_TARGET_PER_1000 = 4.5;
+
+// Protein sub-groups, in the order the pickers show them.
+export const PROTEIN_SUBS = [['poultry', 'Chicken & poultry'], ['beef', 'Beef'], ['other', 'Pork, lamb & game'], ['fish', 'Fish'], ['organ', 'Organ meats'], ['eggdairy', 'Eggs & dairy']];
 
 export const INGREDIENT_GROUPS = [
   ['protein', 'Proteins'], ['carb', 'Carbs'], ['veg', 'Veggies'], ['oil', 'Oils'], ['fishoil', 'Fish oils'], ['other', 'Other'],
